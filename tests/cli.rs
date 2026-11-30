@@ -802,7 +802,7 @@ async fn models_list_and_get_like_ts() {
 
     let requests = sent(&server).await;
     assert_eq!(requests[0], "GET /api/v1/accounts/acct-alpha/models?limit=20&offset=0");
-    assert_eq!(requests[3], "GET /api/v1/accounts/acct-alpha/models?data_type=sql&limit=20&offset=0&is_valid=true");
+    assert_eq!(requests[3], "GET /api/v1/accounts/acct-alpha/models?model_type=sql&limit=20&offset=0&is_valid=true");
     assert_eq!(requests[4], "GET /api/v1/accounts/acct-alpha/models?limit=3&offset=0&is_valid=false");
     let received = server.received_requests().await.unwrap();
     assert!(received.iter().all(|r| r.headers.get("x-account-id").is_some_and(|v| v == "acct-alpha")));
@@ -1889,10 +1889,15 @@ async fn sign_in_stub(keys: &[&str], refusal: u16) -> MockServer {
         "apiKeyId": "key_fake_0001", "scopes": [],
     } });
     for key in keys {
+        // `/me` answers for the key's own account: GAMMA_KEY is acct-gamma's (decision sheet #49).
+        let mut me = me.clone();
+        if *key == GAMMA_KEY {
+            me["data"]["accountId"] = json!("acct-gamma");
+        }
         Mock::given(wiremock::matchers::method("GET"))
             .and(path("/api/v1/me"))
             .and(wiremock::matchers::header("authorization", format!("Bearer {key}").as_str()))
-            .respond_with(ResponseTemplate::new(200).set_body_json(me.clone()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(me))
             .with_priority(1)
             .mount(&server)
             .await;
@@ -1982,8 +1987,15 @@ fn workspace_screen(sandbox: &Sandbox, profile: Option<&str>, env: &[(&str, &str
     screen
 }
 
-/// The lines before the browser sign-in's summary: `why`, then the sign-in URL on `base_url`.
+/// The lines before the browser sign-in's summary: `why`, then the sign-in URL on `base_url`, as
+/// login prints them where nobody can press ENTER (no terminal, or prompts off; decision sheet #44).
 fn browser_sign_in(why: &str, base_url: &str) -> String {
+    format!("{why}\nLogin at:\n{base_url}/cli-auth?port=[port]&state=[state]\nWaiting for authorization...\n")
+}
+
+/// [`browser_sign_in`] at a terminal with prompts on, where login asks for ENTER.
+#[cfg(unix)]
+fn browser_sign_in_asking(why: &str, base_url: &str) -> String {
     format!(
         "{why}\nLogin at:\n{base_url}/cli-auth?port=[port]&state=[state]\nPress ENTER to open in the browser...\nWaiting for authorization...\n"
     )
@@ -2185,8 +2197,14 @@ async fn headless_login_never_opens_a_browser() {
     // A rejected key is refused and nothing is saved; one flag alone is refused before any request.
     let rejected = ["login", "--api-key", "vendo_sk_fake_bad_00000", "--account", "acct-gamma", "--base-url", &stub];
     let one_flag = ["login", "--api-key", GAMMA_KEY, "--base-url", &stub];
+    // A key of another account than --account names is refused, not saved (decision sheet #49).
+    let other_account = ["login", "--api-key", GAMMA_KEY, "--account", "acct-alpha", "--base-url", &stub];
     for (args, error) in [
         (&rejected[..], "Error: Credential validation failed (HTTP 401). Check your API key and account ID.\n"),
+        (
+            &other_account[..],
+            "Error: This API key belongs to Demo Account (synthetic) (account acct-gamma), not account acct-alpha. Nothing was saved: run it again with `--account acct-gamma`.\n",
+        ),
         (
             &one_flag,
             "Error: Both --api-key and --account are required for headless login.\n  Example: vendo login --api-key <key> --account <id>\n",
@@ -2196,7 +2214,8 @@ async fn headless_login_never_opens_a_browser() {
         assert_eq!((code, stdout.as_str(), stderr.as_str()), (Some(1), "", error), "{args:?}");
     }
     assert_eq!(sandbox.config(), config);
-    let checks = [GAMMA_KEY, GAMMA_KEY, "vendo_sk_fake_bad_00000"].map(|key| format!("GET /api/v1/me {key}"));
+    let checks =
+        [GAMMA_KEY, GAMMA_KEY, "vendo_sk_fake_bad_00000", GAMMA_KEY].map(|key| format!("GET /api/v1/me {key}"));
     assert_eq!(sign_in_requests(&server).await, checks, "no sign-in page");
     let expected = signed_in(&workspace_screen(&sandbox, Some("demo-account"), &[]));
     assert_eq!(shown, [expected.clone(), expected]);
@@ -7369,8 +7388,8 @@ async fn with_prompts_off_or_no_screen_to_ask_on_a_missing_value_is_the_usage_er
 #[cfg(unix)]
 #[tokio::test]
 async fn with_prompts_off_login_reads_no_press_enter_at_a_terminal_and_says_what_it_says_without_one() {
-    // Without a terminal (stdin closed, as on a CI runner) login prints the sign-in URL and "Press
-    // ENTER to open in the browser...", which nothing answers, and waits for the browser. With
+    // Without a terminal (stdin closed, as on a CI runner) login prints the sign-in URL, without
+    // "Press ENTER to open in the browser..." (decision sheet #44), and waits for the browser. With
     // prompts off it does that at a terminal too: it never reads the terminal. Ctrl-D is the key
     // pressed, so a login that reads it opens no browser either: it reads as no answer.
     for (setting, reads) in [
@@ -7388,17 +7407,17 @@ async fn with_prompts_off_login_reads_no_press_enter_at_a_terminal_and_says_what
         terminal.press("\u{4}");
         std::thread::sleep(std::time::Duration::from_millis(500));
         assert_eq!(terminal.takes_typed_end_of_input(), !reads, "{setting:?}: login should read the terminal: {reads}");
-        sign_in_at_the_shown_url(terminal, &shown, &stub, &format!("{setting:?}")).await;
+        sign_in_at_the_shown_url(terminal, &shown, &stub, reads, &format!("{setting:?}")).await;
     }
 }
 
 #[cfg(unix)]
 #[tokio::test]
-async fn with_prompts_off_login_still_reads_a_stdin_that_is_no_terminal() {
-    // Without a terminal, login reads stdin whatever it is, as the TS CLI does: `echo | vendo login`
-    // opens the browser. A pipe is no prompt, so prompts off leave that as it is. The pipe holds a
-    // byte and no line end and stays open until `vendo` has exited, so the read never ends and no
-    // browser opens: whether login read it shows in what the pipe still holds.
+async fn login_reads_no_stdin_that_is_no_terminal() {
+    // A pipe is nobody at a terminal: login asks for no ENTER, reads nothing and opens no browser,
+    // prompts off or not, so `echo | vendo login` no longer opens one (decision sheet #44, VE-4126;
+    // the TS CLI read any stdin). The pipe holds a byte and stays open until `vendo` has exited:
+    // that the byte is still there shows login never read it.
     use std::io::Write;
     for setting in [None, Some(("CI", "true")), Some(("VENDO_NO_INPUT", "1"))] {
         let server = sign_in_stub(&[NEW_KEY], 401).await;
@@ -7412,12 +7431,9 @@ async fn with_prompts_off_login_still_reads_a_stdin_that_is_no_terminal() {
         // After the writer, so dropped first: a failed assertion stops `vendo` before the pipe closes.
         let mut terminal = OnTerminal::spawn(cmd, (40, 120), "", Some(reader.into()), None);
         let shown = plain(&terminal.wait_for("Waiting for authorization...\r\n"));
-        let asked = std::time::Instant::now();
-        while unread(&held) > 0 && asked.elapsed() < std::time::Duration::from_secs(10) {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        assert_eq!(unread(&held), 0, "{setting:?}: login should read the pipe");
-        sign_in_at_the_shown_url(terminal, &shown, &stub, &format!("{setting:?}")).await;
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert_eq!(unread(&held), 1, "{setting:?}: login should not read the pipe");
+        sign_in_at_the_shown_url(terminal, &shown, &stub, false, &format!("{setting:?}")).await;
         drop(writer);
     }
 }
@@ -7436,7 +7452,7 @@ fn unread(pipe: &std::io::PipeReader) -> usize {
 /// authorization...": visit the sign-in URL on the stub, then check that login showed what it shows
 /// without a terminal and ends signed in.
 #[cfg(unix)]
-async fn sign_in_at_the_shown_url(mut terminal: OnTerminal, shown: &str, stub: &str, case: &str) {
+async fn sign_in_at_the_shown_url(mut terminal: OnTerminal, shown: &str, stub: &str, asked: bool, case: &str) {
     let url = reqwest::Url::parse(shown.lines().find(|line| line.contains("/cli-auth?")).unwrap()).unwrap();
     assert_eq!(url.host_str(), Some("127.0.0.1"), "tests sign in at their local stub only: {url}");
     assert_eq!(reqwest::get(url.clone()).await.unwrap().status(), 200);
@@ -7446,7 +7462,9 @@ async fn sign_in_at_the_shown_url(mut terminal: OnTerminal, shown: &str, stub: &
     for (key, value) in url.query_pairs() {
         shown = shown.replace(&format!("{key}={value}"), &format!("{key}=[{key}]"));
     }
-    assert_eq!(shown, browser_sign_in("No API key found. Starting browser login...", stub), "{case}");
+    let why = "No API key found. Starting browser login...";
+    let expected = if asked { browser_sign_in_asking(why, stub) } else { browser_sign_in(why, stub) };
+    assert_eq!(shown, expected, "{case}");
     // The new profile's workspace screen (VE-4109), then the next step.
     let rest = plain(&rest);
     assert!(

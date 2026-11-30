@@ -1597,9 +1597,9 @@ pub enum ModelsCommand {
         after_help = "Examples:\n  $ vendo models list\n  $ vendo models list --valid\n  $ vendo models list --output id"
     )]
     List {
-        /// Filter by data type
+        /// Filter by model type (sql, bqml, grouping, …)
         #[arg(long = "type", value_name = "type")]
-        data_type: Option<String>,
+        model_type: Option<String>,
         /// Only show valid models
         #[arg(long)]
         valid: bool,

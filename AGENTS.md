@@ -112,7 +112,8 @@ differs from it.
   through the browser when there is no working key, checks the key with `/me` and prints the workspace screen
   (VE-4109, below). A key it has (profile or `VENDO_API_KEY`) is checked and kept; `--force`, `--env`/`--base-url` naming another instance, or a
   401/403 from `/me` sign in again, and any other failed check exits 1 without creating a key. With `VENDO_API_KEY`
-  set it never opens a browser. Tests act as the browser (`login_at_browser` in `tests/cli.rs` visits the printed
+  set it never opens a browser. A headless login (`--api-key` and `--account`) whose key `/me` says belongs to
+  another account is refused, exit 1, nothing saved (decision sheet #49, VE-4126). Tests act as the browser (`login_at_browser` in `tests/cli.rs` visits the printed
   sign-in URL on the stub); stdin stays closed, so no real browser opens. The one test of a piped stdin (VE-3826)
   writes no line end and keeps the pipe open until `vendo` has exited (`OnTerminal` stops it first on a failure).
   Login screen (VE-4109, decided by Yalcin 2026-10-10: "combine the results of vendo init and vendo workspace"): in
@@ -145,7 +146,8 @@ differs from it.
   `Type:` line, which replaces `Data Type:`, show the API's `modelType` (`sql`, `bqml`, `grouping`, …; VE-3840,
   Yalcin 2026-10-06). The metrics routes send no type, so `metrics list` has no Type column and `metrics get` no
   type after the name and no `Type:` line (VE-3856, Yalcin 2026-10-06); Format has its own column. The TS CLI read
-  fields the API does not send (`dataType`, `metric_type`) and showed `undefined` or a blank.
+  fields the API does not send (`dataType`, `metric_type`) and showed `undefined` or a blank. `models list --type` sends
+  `model_type`, which the models API filters by (decision sheet #43, VE-4126; the TS CLI sent an ignored `data_type`).
 - Errored apps (VE-3841): `status` counts an app as errored when its status needs attention
   (`apps::needs_attention`): not paused (`state` is not `inactive`) and `accessStatus` is `disconnected` or
   `auth_expired` (the `apps list` Status column's "reconnect required"). `apps diagnose` lists the same apps under
@@ -348,11 +350,10 @@ differs from it.
   `0` or `false` (any case) turns every prompt off, also at a terminal; there is no `--no-input` flag.
   `output::prompts_off` owns the rule, and every prompt asks by it: the y/N questions refuse without `--yes`, a bare
   group, a command missing a value and `--profile` with no name are the usage error (exit 2), and the profile list
-  does not open (`profile switch` prints "Cancelled."), each as without a terminal, through `can_prompt`; at a terminal
-  login does not read its "Press ENTER to open in the browser" (`commands/login.rs`), so it does what it does without
-  one, stdin closed on a CI runner: it prints the sign-in URL and that line, opens no browser and waits for the
-  sign-in. A stdin that is not a terminal (a pipe, a file) is no prompt: login reads it as before, so
-  `echo | CI=true vendo login` opens the browser as `echo | vendo login` does. The profile list opens where the group
+  does not open (`profile switch` prints "Cancelled."), each as without a terminal, through `can_prompt`; login asks "Press ENTER to open in the browser"
+  only with stdin a terminal and prompts on (`commands/login.rs`; decision sheet #44, VE-4126): anywhere else (prompts
+  off, a pipe, a file, a closed stdin on a CI runner) it prints the sign-in URL without that line, reads nothing,
+  opens no browser and waits for the sign-in, so `echo | vendo login` no longer opens a browser. The profile list opens where the group
   menu does (`can_show_menu`; VE-3892, below), so `echo 1 | vendo profile switch` reads no answer from the pipe, and so
   do the selectable lists (VE-3894, below): with prompts off a list command prints its table. On `TERM=dumb` the group
   menu, the questions for a missing value, the profile list and the selectable lists are off; the y/N questions still
@@ -591,7 +592,8 @@ Toolchain: `rustup` stable (`~/.cargo/bin`). From the repo root:
 
 ## CI and releases (VE-3731, VE-3669)
 - CI (`.github/workflows/ci.yml`) runs on every pull request and push to `main`:
-  - Rust: `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`.
+  - Rust: `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` (and again with
+    `--no-default-features`, the build without the menu that the release size check makes), `cargo test --locked`.
   - `cargo deny check` with `deny.toml` (advisories in one job; licences, bans and sources in another). Allow a new
     licence or ignore an advisory only with a reason in `deny.toml`.
 - Every `cli-v*` tag runs `release.yml`. It checks the tag is `cli-vX.Y.Z` or `cli-vX.Y.Z-rc.N` and matches

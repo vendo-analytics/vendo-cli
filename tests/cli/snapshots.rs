@@ -874,7 +874,18 @@ async fn mount_account(server: &MockServer, s: &mut Session) {
         "pictureUrl": null, "apiKeyId": "key_fake_0001", "scopes": [],
         "bigquery": { "projectId": "demo-project", "prodDatasetId": "demo_prod", "sourceDatasetId": "demo_source" },
     });
-    serve(server, "GET", "/api/v1/me", 200, data(me)).await;
+    serve(server, "GET", "/api/v1/me", 200, data(me.clone())).await;
+    // `/me` answers for the key's own account: the headless logins below sign in to acct-gamma with
+    // its key (decision sheet #49).
+    let mut gamma = me;
+    gamma["accountId"] = json!("acct-gamma");
+    Mock::given(method("GET"))
+        .and(path("/api/v1/me"))
+        .and(wiremock::matchers::header("Authorization", "Bearer vendo_sk_fake_gamma_0000"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(data(gamma)))
+        .with_priority(1)
+        .mount(server)
+        .await;
 
     // ── apps ──
     // List rows are vendo-web-v2's AppRecord, without the detail route's `consecutiveFailureCount` (always 0:

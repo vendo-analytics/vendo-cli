@@ -85,6 +85,16 @@ pub async fn run(ctx: &Ctx, args: LoginArgs) -> Result<()> {
         })
         .await?;
         let me = &identity.me;
+        // `/me` answers for the key's own account; saving another under it would make every later
+        // command fail (decision sheet #49, VE-4126).
+        if me.account_id != account_id {
+            bail!(
+                "This API key belongs to {} (account {}), not account {account_id}. Nothing was saved: run it again with `--account {}`.",
+                me.display_name(),
+                me.account_id,
+                me.account_id
+            );
+        }
         let name = me.account_slug.clone().or(me.account_name.clone()).unwrap_or_else(|| account_id.clone());
         ctx.store.save_profile(&name, profile(&api_key, Some(&account_id), &base_url))?;
         let note = not_made_active(ctx, &name);
@@ -425,19 +435,18 @@ async fn browser_flow(base_url: &str, json: bool) -> Result<Callback> {
 
     say(json, "Login at:");
     say(json, &auth_url);
-    if json {
-        eprint!("Press ENTER to open in the browser...");
-        let _ = std::io::stderr().flush();
-    } else {
-        print!("Press ENTER to open in the browser...");
-        let _ = std::io::stdout().flush();
-    }
-    // Any stdin answers, a terminal or not, as in the TS CLI. With prompts off (`CI`,
-    // `VENDO_NO_INPUT`; VE-3826) a terminal is not read: login then does what it does without a
-    // terminal, where stdin is closed on a CI runner. The line above still shows, and no browser
-    // opens. A stdin that is no terminal (a pipe, a file) is no prompt and is read as before, so
-    // `echo | CI=true vendo login` opens the browser as `echo | vendo login` does.
-    if !prompts_off() || !std::io::stdin().is_terminal() {
+    // "Press ENTER" only where someone can press it: stdin a terminal and prompts not off (`CI`,
+    // `VENDO_NO_INPUT`; VE-3826). Anywhere else (a pipe, a file, a closed stdin on a CI runner,
+    // prompts off) login prints the sign-in URL without that line, reads nothing and opens no
+    // browser, so `echo | vendo login` no longer opens one (decision sheet #44, VE-4126).
+    if !prompts_off() && std::io::stdin().is_terminal() {
+        if json {
+            eprint!("Press ENTER to open in the browser...");
+            let _ = std::io::stderr().flush();
+        } else {
+            print!("Press ENTER to open in the browser...");
+            let _ = std::io::stdout().flush();
+        }
         let url = auth_url.clone();
         std::thread::spawn(move || {
             let mut line = String::new();
@@ -445,8 +454,8 @@ async fn browser_flow(base_url: &str, json: bool) -> Result<Callback> {
                 say(json, &dim("Could not open browser automatically. Please visit the URL above."));
             }
         });
+        say(json, "");
     }
-    say(json, "");
     say(json, &dim("Waiting for authorization..."));
 
     wait_for_callback(&listener, &state, AUTH_TIMEOUT).await

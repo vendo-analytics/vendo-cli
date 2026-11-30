@@ -3208,7 +3208,7 @@ exit: 0
               "name": "--type",
               "short": null,
               "valueName": "type",
-              "description": "Filter by data type",
+              "description": "Filter by model type (sql, bqml, grouping, …)",
               "required": false,
               "default": null,
               "possibleValues": [],
