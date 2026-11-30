@@ -376,9 +376,9 @@ differs from it.
   `dictionary list --type` lists them (the route's order, pages of 100, at most 5, with more the hint ends
   `· first 500 shown`; name, the table's dash for none, and subject ID), `sources create --sync-type` the one type the
   API takes, the type of the app chosen for `--app` or typed (read as `apps get` reads it, a short ID looked up first;
-  an app that cannot be read is that error, exit 1), in a list of that one row, and `destinations create --data-type`
-  the 13 data types vendo-web-v2's `DataTypeSchema` (`lib/vendo/data-model.ts`) takes, in its order, the deprecated
-  legacy ones too (`ask::DATA_TYPES`). Free text (`apps create --name`, `metrics create --name`,
+  an app that cannot be read is that error, exit 1), filled in (decided below), and `destinations create --data-type`
+  the current data types vendo-web-v2's `DataTypeSchema` (`lib/vendo/data-model.ts`) takes, in its order, without the
+  deprecated legacy ones (`ask::DATA_TYPES`). Free text (`apps create --name`, `metrics create --name`,
   `dictionary search`, an answer starting with `-` going in after `--` and `help` staying
   the query), a date (`measurement rules preview --from` and `--to`, not checked: the API decides) and a file's path
   (`destinations create --config-file`, `metrics create --definition`, taken as typed, relative to the current
@@ -389,8 +389,8 @@ differs from it.
   nothing unseen. Each is titled with the command as the tree names it (`vendo apps get`, `vendo apps create --type`,
   `vendo destinations get` for `vendo int get`), and the answered line reads like the command so far,
   `vendo apps get a1b2c3d4... (Menu Shop)`,
-  `vendo destinations get 9c0d1e2f... (Analytics BQ → Demo Pixel)`, a job, which has no name, by its short ID alone
-  (`vendo jobs cancel 1f2e3d4c...`), a dictionary entry by its whole subject ID and name (the
+  `vendo destinations get 9c0d1e2f... (Analytics BQ → Demo Pixel)`, a job, which has no name, by its type and platform
+  (`vendo jobs cancel 1f2e3d4c... (import, shopify)`), a dictionary entry by its whole subject ID and name (the
   dictionary's IDs are no short IDs), after inquire's mark for an answer: a green `>`, or `?` with `NO_COLOR` (as the
   tests run); the title of an open list or question and the `<canceled>` line start with `?` either way. The values go
   into the words where they would have been typed (an option as `--type=shopify`, an ID whole) and `cli::parse` parses
@@ -404,16 +404,25 @@ differs from it.
   before its question), exit 1 with nothing sent; the platforms, the metrics and measurement are the key's (the catalog
   route, the web app's `/api/metrics` and `/api/measurement/*`), so `apps create`, `catalog get`, the metrics and the
   measurement commands ask without an account. A list that fails is its error (exit 1, the JSON error with `--json`);
-  an empty one says `No apps to choose from.` (`sources`,
-  `destinations`, `jobs`, `models`, `metrics`, `platforms`, `methodologies`, `event entries` and so on for
-  the type chosen) and is the usage error (exit 2). Esc, Ctrl-C, Ctrl-D and a hang-up exit 0 with nothing run. ❓ Open
-  for Yalcin, built with the spec's cautious defaults: lists not narrowed beyond what the list command shows (Q2:
-  `sources create`'s apps not narrowed to active source apps, nor by a typed `--sync-type`), the sync type as a one-row
-  list to confirm (Q3), the empty-list line (Q4), the cut-off notes' wording (`newest 500 shown`, `first 500 shown`;
-  Q6), all 13 data types (Q7), a path taken as typed (Q8), `apps create`'s platforms not narrowed by `--role` (Q9),
-  `catalog get` listing only the ready platforms and the hidden `credential-schema` asking as it does (Q10),
-  `dictionary get`'s subject-type step and its title (Q11), the dates as unchecked questions (Q12), an `update` with no change asking first (Q13), and `--dry-run` sending the list request (Q14); not
-  narrowed either: `jobs cancel` to running and queued jobs, `metrics activate` to drafts (Q2). Without a terminal, with
+  an empty one is the error `No apps yet. Create one with `vendo apps create`.` (sources, destinations, metrics
+  likewise), else `No jobs to choose from.` (`models`, `platforms`, `methodologies`), exit 1 (`nothing_to_choose`).
+  Esc, Ctrl-C, Ctrl-D and a hang-up exit 0 with nothing run, Ctrl-C while a list loads too (`output::run_loading`).
+  Decided (decision sheet, VE-4126; the safe defaults, approved on Yalcin's authority),
+  replacing the spec's open defaults and any detail above that says otherwise: lists keep only what the command can
+  act on (`ask::narrowed`: `sources create --app` active source apps, `destinations create --dest-app` active
+  destination apps, `pause` active items, `resume` paused ones, `jobs cancel` queued, pending or running jobs,
+  `metrics activate` drafts; none left is its own error, exit 1; #54); an empty list as above (#55); the typed
+  command printed dim on stderr after the answers, shell-quoted (#53); an `update` with no change fails before
+  anything is asked, in the command's own words (#58, replacing Q13); `--name ""` and the like asked for as missing
+  (#61, `ask::without_bare_option`); the group menu's answer line taken back before the questions (#72); a spinner
+  that hides typed keys (#60/#75); the sync type filled in from the app, shown as `bigquery · the app's type` (#63,
+  replacing Q3); the six current data types only (#64, replacing Q7); `~` in a path expanded (#65, replacing Q8);
+  `apps create` sets `--role` for a destination-only platform (#66); `catalog get` and `credential-schema` list every
+  platform (#67, replacing Q10); `dictionary get` returns to the subject types when one has none (#68); a job named
+  by type and platform (`(export, bigquery)`; #69); `jobs tail` with no target offers the running jobs (#70,
+  `ask::choose_running_job`); `dictionary search`'s question shows the placeholder "search text" (#73); a name
+  over 32 columns ends in `…` (#74, `ask::fitted_name`). Still open: the cut-off notes' wording (Q6), Q9, Q11, Q12,
+  Q14, and the Linux switch for the macOS completion snapshots (#48). Without a terminal, with
   prompts off, on `TERM=dumb`, with stderr redirected or a write-only stdin, the usage error stays byte for byte and
   nothing is sent (`tests/snapshots/usage/`). Every required value of every command is asked for (41 values of 35
   commands, the hidden `catalog credential-schema` and the `integrations`/`int` aliases too); `ask.rs`'s coverage test
@@ -469,7 +478,7 @@ differs from it.
   column (`ask::padded`), with no header row; the list is titled with the command as the tree names it
   (`vendo apps list`; `vendo destinations list` for `vendo int list` and `vendo integrations list`), the table's footer
   follows the hint (`· 57 apps`), and an item is answered as VE-3881 answers it (`? vendo apps list a1b2c3d4... (Menu
-  Shop)`, `? vendo destinations list 9c0d1e2f... (Analytics BQ → Demo Pixel)`, a job by its short ID alone). Enter
+  Shop)`, `? vendo destinations list 9c0d1e2f... (Analytics BQ → Demo Pixel)`, a job by its type and platform). Enter
   shows exactly what the group's `get` shows, from its code, spinner and requests (`apps::show`, `sources::show`,
   `integrations::show`, `jobs::show`, `catalog::show`, `dictionary::show`, `metrics::show`, `models::show`, which
   `get` calls after its short-ID lookup; a source or destination with its active job, as `get` reads it; a

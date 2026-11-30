@@ -671,7 +671,7 @@ fn red_err(s: &str) -> String {
     paint(s, Stream::Stderr, |t| t.red().to_string())
 }
 
-fn dim_err(s: &str) -> String {
+pub(crate) fn dim_err(s: &str) -> String {
     paint(s, Stream::Stderr, |t| t.dimmed().to_string())
 }
 
@@ -1016,6 +1016,118 @@ pub fn choose_value(title: &str, rows: &[ValueRow], note: Option<&str>, cursor: 
     select(title, &shown, &hint, &|at| rows[at].answer.clone(), true, cursor)
 }
 
+/// Runs `fut` behind a spinner, as [`run_action`] does, while a list or question for a missing value
+/// loads its rows (VE-3881): with the terminal's echo off, so keys typed meanwhile leave no stray
+/// lines among the spinner's (decision sheet #75; [`discard_typed_ahead`] throws them away once the
+/// list opens), and with Ctrl-C leaving quietly, exit 0 as inside the list, where SIGINT ended the
+/// CLI with 130 (decision sheet #60, VE-4126). Nothing has run then. SIGINT's own handling comes
+/// back once the rows are in, so Ctrl-C stops the command that runs after the answers as before
+/// (a tokio handler would have stayed for good and swallowed it).
+#[cfg(feature = "menu")]
+pub async fn run_loading<T, E, F>(label: &str, fut: F) -> Result<T, E>
+where
+    F: Future<Output = Result<T, E>>,
+{
+    #[cfg(unix)]
+    let quiet = QuietLoading::start();
+    let result = run_action(label, fut).await;
+    #[cfg(unix)]
+    drop(quiet);
+    result
+}
+
+/// The terminal's settings before [`QuietLoading`] turned its echo off, for the SIGINT handler to
+/// put back. The same every time it is read, so kept once.
+#[cfg(all(feature = "menu", unix))]
+static BEFORE_LOADING: std::sync::OnceLock<libc::termios> = std::sync::OnceLock::new();
+
+/// Echo off and Ctrl-C leaving quietly while [`run_loading`] loads; both undone on drop.
+#[cfg(all(feature = "menu", unix))]
+struct QuietLoading {
+    settings: Option<libc::termios>,
+    interrupt: libc::sighandler_t,
+}
+
+#[cfg(all(feature = "menu", unix))]
+impl QuietLoading {
+    fn start() -> Self {
+        let settings = terminal_settings(libc::STDIN_FILENO);
+        if let Some(settings) = settings {
+            let _ = BEFORE_LOADING.set(settings);
+            let mut quiet = settings;
+            quiet.c_lflag &= !(libc::ECHO | libc::ECHONL);
+            // SAFETY: settings tcgetattr read from stdin, with only its echo flags cleared.
+            unsafe {
+                libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &quiet);
+            }
+        }
+        // SAFETY: installs a handler that calls only async-signal-safe functions.
+        let interrupt = unsafe {
+            libc::signal(
+                libc::SIGINT,
+                quit_on_interrupt as extern "C" fn(libc::c_int) as *const () as libc::sighandler_t,
+            )
+        };
+        if interrupt == libc::SIG_IGN {
+            // A CLI started with SIGINT ignored (in the background of a shell without job control)
+            // keeps ignoring it.
+            // SAFETY: puts back the disposition `signal` just returned.
+            unsafe {
+                libc::signal(libc::SIGINT, libc::SIG_IGN);
+            }
+        }
+        QuietLoading { settings, interrupt }
+    }
+}
+
+#[cfg(all(feature = "menu", unix))]
+impl Drop for QuietLoading {
+    fn drop(&mut self) {
+        // SAFETY: puts back SIGINT's disposition and the settings read from the same descriptor.
+        unsafe {
+            libc::signal(libc::SIGINT, self.interrupt);
+            if let Some(settings) = self.settings.as_ref() {
+                libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, settings);
+            }
+        }
+    }
+}
+
+/// SIGINT while [`run_loading`] loads: the terminal's settings back, the spinner's line cleared,
+/// exit 0 ([`quit_quietly`]'s code) with nothing run.
+#[cfg(all(feature = "menu", unix))]
+extern "C" fn quit_on_interrupt(_: libc::c_int) {
+    const CLEAR_LINE: &[u8] = b"\r\x1b[2K";
+    // SAFETY: tcsetattr, write and _exit are async-signal-safe; BEFORE_LOADING was set before the
+    // handler was installed and is only read here.
+    unsafe {
+        if let Some(settings) = BEFORE_LOADING.get() {
+            libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, settings);
+        }
+        libc::write(libc::STDERR_FILENO, CLEAR_LINE.as_ptr().cast(), CLEAR_LINE.len());
+        libc::_exit(0);
+    }
+}
+
+/// An answered line as a list or question leaves it (`? <title> <answer>`, inquire's mark and
+/// styles), for a value filled in without asking: `sources create`'s sync type, the one the chosen
+/// app takes (decision sheet #63, VE-4126).
+#[cfg(feature = "menu")]
+pub fn show_answered(title: &str, answer: &str) {
+    let config = inquire::ui::RenderConfig::default();
+    let mut out = std::io::stderr();
+    let mut write = || -> std::io::Result<()> {
+        write_styled(&mut out, config.answered_prompt_prefix)?;
+        write!(out, " ")?;
+        write_styled(&mut out, inquire::ui::Styled::new(title).with_style_sheet(config.prompt))?;
+        write!(out, " ")?;
+        write_styled(&mut out, inquire::ui::Styled::new(answer).with_style_sheet(config.answer))?;
+        writeln!(out)?;
+        out.flush()
+    };
+    let _ = write();
+}
+
 /// Takes back the line the list just closed by [`choose_value`] left (`? <title> <answer>`): back
 /// to the list's first line, saved by [`run_prompt`], and clear from there down, as Ctrl-C does
 /// ([`clear_menu`]) without writing a line in its place. For an answer that runs nothing and leaves
@@ -1096,17 +1208,21 @@ fn select(
 /// or a cell from a spreadsheet brought its line end, so a date the screen showed as `2025-01-01`
 /// went out as `2025-01-01\n` and the API refused it. An answer that is empty without them
 /// is refused with inquire's "A response is required." line above the question. Keys typed before
-/// it opened are thrown away ([`discard_typed_ahead`]). Esc, Ctrl-C, Ctrl-D and a terminal that
-/// hangs up leave quietly, as at the group menu. `None` when the question cannot run. Only where
-/// [`can_show_menu`].
+/// it opened are thrown away ([`discard_typed_ahead`]). `placeholder`, dimmed where the answer goes
+/// until a key is typed, says what to type for a value with no flag (`search text`). Esc, Ctrl-C,
+/// Ctrl-D and a terminal that hangs up leave quietly, as at the group menu. `None` when the question
+/// cannot run. Only where [`can_show_menu`].
 #[cfg(feature = "menu")]
-pub fn ask_text(title: &str) -> Option<String> {
+pub fn ask_text(title: &str, placeholder: Option<&str>) -> Option<String> {
     use inquire::validator::{StringValidator, ValueRequiredValidator};
     let required = ValueRequiredValidator::default();
     let answered = |answer: &str| fitted_answer(title, answer.trim());
-    let question = inquire::Text::new(title)
+    let mut question = inquire::Text::new(title)
         .with_validator(move |answer: &str| required.validate(answer.trim()))
         .with_formatter(&answered);
+    if let Some(placeholder) = placeholder {
+        question = question.with_placeholder(placeholder);
+    }
     // The question, and the refusal above it.
     run_prompt(title, 2, || {
         discard_typed_ahead();

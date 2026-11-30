@@ -14,6 +14,25 @@ release's notes, so every release needs a `## X.Y.Z` section here before it is t
 - On macOS, `vendo workspace`'s fix for a CLI that is not on PATH names the file bash reads in Terminal
   (`~/.bash_profile`, or `~/.bash_login` / `~/.profile` when you use one), not `~/.bashrc`.
 
+When a command is missing a value and asks for it at a terminal:
+
+- The lists offer only what the command can act on: `pause` lists active items, `resume` paused ones,
+  `jobs cancel` queued and running jobs, `metrics activate` drafts, `sources create` active apps that can be sources
+  and `destinations create` active apps that can be destinations. When none fits it says so and exits 1.
+- An empty list says so and exits 1, with how to create one where a command does
+  (`No apps yet. Create one with `vendo apps create`.`), instead of the usage error.
+- After the answers it prints the whole command, so you can run it again without the questions.
+- `update` with nothing to change says so before asking which item.
+- `sources create` fills in the app's type instead of offering it as a list of one; `apps create` sets `--role` for
+  a platform that can only be a destination.
+- `destinations create` offers the six current data types, not the deprecated ones.
+- `catalog get` lists every platform, those on request too.
+- Jobs are named by their type and platform (`1f2e3d4c... (import, shopify)`), long names end in `…` so each row
+  stays on one line, `dictionary get` goes back to the subject types when one has no entries, a path starting with
+  `~` is read from your home folder, and `dictionary search` shows "search text" in its question.
+- An empty value (`--name ""`) is asked for like a missing one, and Ctrl-C while a list loads leaves quietly.
+- `vendo jobs tail` with no job, source or destination lists the running jobs to follow.
+
 ## 1.2.0
 
 - New `vendo query` runs a question against your data, the same way Claude does through Vendo's MCP server: saved

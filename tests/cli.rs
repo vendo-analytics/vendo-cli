@@ -4596,12 +4596,15 @@ async fn on_a_short_terminal_the_menu_scrolls_its_list() {
         let marked: Vec<&String> = shown.iter().filter(|line| line.starts_with('>')).collect();
         assert!(marked.len() == 1 && marked[0].starts_with(&format!("> {chosen} ")), "{shown:#?}");
         // Both need an ID, asked for from a list of the account's (VE-3881): with none to choose
-        // from, Enter ends in the usage error for the command shown.
+        // from, Enter ends saying so, exit 1 (decision sheet #55, VE-4126).
         terminal.press("\r");
         terminal.wait_for(&format!("vendo {group} {chosen}"));
         let (rest, code) = terminal.finish();
-        assert_eq!(code, Some(2), "{rest:?}");
-        assert!(plain(&rest).contains(&format!("Usage: vendo {group} {chosen} <")), "{rest:?}");
+        assert_eq!(code, Some(1), "{rest:?}");
+        assert!(
+            plain(&rest).contains(&format!("Error: No {group} yet. Create one with `vendo {group} create`.")),
+            "{rest:?}"
+        );
     }
 }
 
@@ -4697,22 +4700,19 @@ async fn a_missing_app_is_chosen_from_the_accounts_apps_and_the_command_runs_as_
         ("get", &["--json"]),
         ("pause", &[]),
         ("pause", &["--dry-run"]),
-        ("resume", &["--output", "id"]),
         ("delete", &["--yes"]),
         ("update", &["--name", "Renamed"]),
-        // No change asked for: the command says so after the choice, as when typed with the ID.
-        ("update", &[]),
     ] {
         let args: Vec<&str> = ["apps", command].into_iter().chain(flags.iter().copied()).collect();
         let case = args.join(" ");
         let before = sent(&server).await.len();
         let mut terminal = OnTerminal::start(&sandbox, &args);
         terminal.wait_for("type to filter]");
-        // Titled with the command; every app, newest first, the first marked; the menu's hint.
+        // Titled with the command; every app, newest first, the first marked; the menu's hint. `pause`
+        // lists only the active ones (decision sheet #54, VE-4126).
         let shown = shown_lines(&terminal, (40, 120));
         let mut expected = vec![format!("? vendo apps {command}")];
-        expected
-            .extend(APP_ROWS.iter().enumerate().map(|(i, row)| format!("{} {row}", if i == 0 { '>' } else { ' ' })));
+        expected.extend(marked(if command == "pause" { &APP_ROWS[..2] } else { &APP_ROWS[..] }));
         expected.push("[↑↓ to move, enter to select, type to filter]".to_string());
         assert_eq!(shown, expected, "{case}");
         // Down to the second app, which Enter chooses: the answer names it by its short ID and name.
@@ -4732,12 +4732,32 @@ async fn a_missing_app_is_chosen_from_the_accounts_apps_and_the_command_runs_as_
         // What it showed after the answer is what the typed command printed.
         let shown = shown_lines(&terminal, (40, 120));
         let answered = shown.iter().position(|line| *line == answer).unwrap();
-        let after: Vec<&str> =
+        let mut after: Vec<&str> =
             shown[answered + 1..].iter().map(String::as_str).filter(|line| !line.is_empty()).collect();
+        // The command as typed comes first (decision sheet #53, VE-4126).
+        let typed_line = after.remove(0);
+        assert!(typed_line.starts_with(&format!("vendo apps {command} ")) && typed_line.contains(CHOOSE_BQ), "{case}");
         let typed_output = text(&typed.stdout) + &text(&typed.stderr);
         let printed: Vec<&str> = typed_output.lines().map(str::trim_end).filter(|line| !line.is_empty()).collect();
         assert_eq!(after, printed, "{case}");
     }
+    // `resume` lists only the paused app, and an `update` with no change fails before anything is
+    // asked: `Nothing to update — pass at least one flag.`, exit 1, nothing sent (#58).
+    let mut terminal = OnTerminal::start(&sandbox, &["apps", "resume", "--output", "id"]);
+    terminal.wait_for("type to filter]");
+    let mut expected = vec!["? vendo apps resume".to_string()];
+    expected.extend(marked(&["0c0d0e0f...  Demo Pixel  meta_ads  destination  inactive"]));
+    expected.push("[↑↓ to move, enter to select, type to filter]".to_string());
+    assert_eq!(shown_lines(&terminal, (40, 120)), expected);
+    terminal.press("\r");
+    terminal.wait_for("vendo apps resume 0c0d0e0f... (Demo Pixel)");
+    assert_eq!(terminal.finish().1, Some(0));
+    let before = sent(&server).await.len();
+    let mut terminal = OnTerminal::start(&sandbox, &["apps", "update"]);
+    let (_, code) = terminal.finish();
+    let shown = shown_lines(&terminal, (40, 120));
+    assert_eq!((code, shown), (Some(1), vec!["Error: Nothing to update — pass at least one flag.".to_string()]));
+    assert_eq!(sent(&server).await.len(), before);
 }
 
 #[cfg(unix)]
@@ -4917,7 +4937,9 @@ async fn apps_create_asks_for_a_ready_platform_then_a_name_and_creates_the_app_a
     );
     let shown = shown_lines(&terminal, (40, 120));
     let answered = shown.iter().position(|line| line == "? vendo apps create --name My Shop").unwrap();
-    let after: Vec<&str> = shown[answered + 1..].iter().map(String::as_str).filter(|line| !line.is_empty()).collect();
+    let mut after: Vec<&str> =
+        shown[answered + 1..].iter().map(String::as_str).filter(|line| !line.is_empty()).collect();
+    assert!(after.remove(0).starts_with("vendo apps create "), "the command as typed first: {shown:#?}");
     let printed = text(&typed.stdout);
     assert_eq!(after, printed.lines().map(str::trim_end).filter(|line| !line.is_empty()).collect::<Vec<_>>());
 }
@@ -4998,27 +5020,40 @@ async fn the_list_and_the_question_exit_as_ctrl_d_does_when_their_terminal_hangs
     assert_eq!(sent(&server).await, [format!("GET {V1}/apps?limit=100&offset=0"), "GET /api/v1/catalog".to_string()]);
 }
 
+/// An empty list for a missing value (decision sheet #55, VE-4126): typed on a pipe `args` is the
+/// usage error, exit 2; at a terminal the list says `message` as an error, the JSON error with
+/// `--json`, exit 1 with nothing asked.
+fn nothing_to_choose(sandbox: &Sandbox, args: &[&str], message: &str) {
+    assert_eq!(sandbox.run(args).status.code(), Some(2), "{args:?}");
+    // Wide enough that the JSON error is one line.
+    let mut terminal = OnTerminal::start_with(sandbox, args, WIDE, "", None);
+    let (_, code) = terminal.finish();
+    let shown = shown_lines(&terminal, (WIDE.0.into(), WIDE.1.into()));
+    assert_eq!((code, shown.len()), (Some(1), 1), "{args:?}: {shown:#?}");
+    if args.contains(&"--json") {
+        let error: Value = serde_json::from_str(&shown[0]).unwrap();
+        let expected = json!({ "error": { "message": message, "code": null, "status": null, "requestId": null } });
+        assert_eq!(error, expected, "{args:?}");
+    } else {
+        assert_eq!(shown[0], format!("Error: {message}"), "{args:?}");
+    }
+    assert!(!terminal.screen.contains("type to filter"), "{args:?}");
+}
+
 #[cfg(unix)]
 #[tokio::test]
-async fn with_nothing_to_choose_from_it_says_so_and_is_the_usage_error() {
+async fn with_nothing_to_choose_from_it_says_so_and_ends() {
     let server = MockServer::start().await;
     serve(&server, "GET", &format!("{V1}/apps"), 200, page_of(Vec::new(), 0, false)).await;
     serve_catalog(&server, false, json!({ "data": [], "meta": { "selfServeTotal": 0, "requestAccessTotal": 0 } }))
         .await;
     let sandbox = Sandbox::new(&server.uri());
     for (args, nothing) in [
-        (&["apps", "get"][..], "No apps to choose from."),
-        (&["apps", "get", "--json"], "No apps to choose from."),
+        (&["apps", "get"][..], "No apps yet. Create one with `vendo apps create`."),
+        (&["apps", "get", "--json"], "No apps yet. Create one with `vendo apps create`."),
         (&["apps", "create"], "No platforms to choose from."),
     ] {
-        let typed = sandbox.run(args);
-        assert_eq!(typed.status.code(), Some(2));
-        // Wide enough that the JSON error is one line.
-        let mut terminal = OnTerminal::start_with(&sandbox, args, WIDE, "", None);
-        let (_, code) = terminal.finish();
-        let expected = format!("{nothing}\n{}", text(&typed.stderr));
-        let shown = shown_lines(&terminal, (WIDE.0.into(), WIDE.1.into())).join("\n");
-        assert_eq!((code, shown), (Some(2), expected.trim_end().to_string()), "{args:?}");
+        nothing_to_choose(&sandbox, args, nothing);
     }
 }
 
@@ -5168,19 +5203,19 @@ async fn keys_typed_before_a_list_or_question_opens_are_thrown_away() {
         assert!(plain(&shown).contains(&format!("vendo {} <canceled>", args[..2].join(" "))), "{args:?}: {shown:?}");
         assert_eq!(sent(&server).await[before..], [list.as_str()], "{args:?}");
     }
-    // Typed with the Enter that chose `pause` in the menu.
+    // Typed with the Enter that chose `delete` in the menu.
     let before = sent(&server).await.len();
     let mut terminal = OnTerminal::start(&sandbox, &["apps"]);
     terminal.wait_for("Update an app");
-    terminal.press("pause\r\r");
-    terminal.wait_for("vendo apps pause");
+    terminal.press("delete\r\r");
+    terminal.wait_for("vendo apps delete");
     terminal.wait_for(APP_ROWS[2]);
     terminal.press("\u{1b}[B");
     terminal.wait_for(&format!("> {}", APP_ROWS[1]));
     terminal.press("\u{1b}");
     let (shown, code) = terminal.finish();
     assert_eq!(code, Some(0), "{shown:?}");
-    assert!(plain(&shown).contains("vendo apps pause <canceled>"), "{shown:?}");
+    assert!(plain(&shown).contains("vendo apps delete <canceled>"), "{shown:?}");
     assert_eq!(sent(&server).await[before..], [list]);
     // Typed with the Enter that chose a platform: the name is asked, not refused as empty.
     let before = sent(&server).await.len();
@@ -5229,7 +5264,8 @@ async fn names_in_wide_characters_keep_the_columns_in_line_and_the_list_on_a_sho
     terminal.press("\u{1b}");
     assert_eq!(terminal.finish().1, Some(0));
 
-    // Eight apps whose rows take two lines each on 80 columns, on a screen of 10 lines.
+    // Eight apps with long names in wide characters, on a screen of 10 lines. A name over 32
+    // columns ends in `…` (decision sheet #74, VE-4126), so each row takes one line of 80 columns.
     let server = MockServer::start().await;
     let name = |n: u64| format!("{}東京{n}", "東京ストア本店".repeat(3));
     let id = |n: u64| uuid_with(&format!("b000000{n}"), n);
@@ -5242,19 +5278,31 @@ async fn names_in_wide_characters_keep_the_columns_in_line_and_the_list_on_a_sho
     terminal.wait_for("type to filter]");
     // The end of that frame: inquire shows the cursor again.
     terminal.wait_for("\u{1b}[?25h");
-    // As many as fit between the title and the hint, with a line to spare, and the list scrolls. A
-    // row's first line ends at `source`, in the 79th column: the 80th, the screen's last, stays free.
-    let row = |mark: char, n: u64| [format!("{mark} b000000{n}...  {}  shopify  source", name(n)), "  active".into()];
+    // As many as fit between the title and the hint, with a line to spare, and the list scrolls.
+    // Fifteen wide characters take 30 columns, and the `…` the 31st.
+    let short: String = name(0).chars().take(15).chain(['…']).collect();
+    let row = |mark: char, n: u64| format!("{mark} b000000{n}...  {short}  shopify  source  active");
     let mut expected = vec!["? vendo apps get".to_string()];
-    expected.extend([row('>', 0), row(' ', 1), row('v', 2)].concat());
-    expected.extend(["[↑↓ to move, enter to select, type to filter]".to_string(), String::new(), String::new()]);
+    expected.extend((0..7).map(|n| {
+        row(
+            if n == 0 {
+                '>'
+            } else if n == 6 {
+                'v'
+            } else {
+                ' '
+            },
+            n,
+        )
+    }));
+    expected.extend(["[↑↓ to move, enter to select, type to filter]".to_string(), String::new()]);
     assert_eq!(screen(&terminal.screen, lines.into(), columns.into()).0, expected);
-    // Down marks the second app, on the screen, and Enter chooses it.
+    // Down marks the second app, on the screen, and Enter chooses it, answered by its whole name.
     terminal.press("\u{1b}[B");
     terminal.wait_for("> b0000001...");
     terminal.wait_for("\u{1b}[?25h");
     let (shown, _) = screen(&terminal.screen, lines.into(), columns.into());
-    assert_eq!((shown[0].as_str(), shown[3].as_str()), ("? vendo apps get", row('>', 1)[0].as_str()), "{shown:#?}");
+    assert_eq!((shown[0].as_str(), shown[2].as_str()), ("? vendo apps get", row('>', 1).as_str()), "{shown:#?}");
     terminal.press("\r");
     terminal.wait_for(&format!("vendo apps get b0000001... ({})", name(1)));
     assert_eq!(terminal.finish().1, Some(0));
@@ -5387,23 +5435,9 @@ const DESTINATION_ROWS: [&str; 3] = [
     "0d1e2f3a...  — → Demo Pixel             conversions  error",
 ];
 
-/// The data types `destinations create --data-type` lists: vendo-web-v2's `DataTypeSchema`, in its
-/// order.
-const DATA_TYPE_ROWS: [&str; 13] = [
-    "events",
-    "user_properties",
-    "group_properties",
-    "ad_data",
-    "revenue",
-    "contacts",
-    "email_messages",
-    "custom",
-    "event",
-    "user",
-    "group",
-    "audiences",
-    "conversions",
-];
+/// The data types `destinations create --data-type` lists: the current ones vendo-web-v2's
+/// `DataTypeSchema` takes, without the deprecated legacy ones (decision sheet #64).
+const DATA_TYPE_ROWS: [&str; 6] = ["event", "ad_data", "user", "group", "audiences", "conversions"];
 
 /// [`apps_to_choose_stub`] with [`sources_to_choose`] and [`destinations_to_choose`] in acct-alpha:
 /// the lists, `{ data: <item> }` for every request about one, no active jobs, a refresh-source
@@ -5428,8 +5462,24 @@ async fn pipeline_to_choose_stub() -> MockServer {
     server
 }
 
-/// What the screen shows after `answer`, without blank lines: the command's output.
+/// What the screen shows after `answer`, without blank lines: the command's output. The command as
+/// typed, which a missing value's questions print after their answers (decision sheet #53, VE-4126),
+/// is left out: [`typed_after`] reads it.
 fn after_answer(terminal: &OnTerminal, answer: &str) -> Vec<String> {
+    let mut after = lines_after(terminal, answer);
+    if after.first().is_some_and(|line| line.starts_with("vendo ")) {
+        // A line that fills the screen's 120 columns goes on on the next.
+        while after.remove(0).chars().count() >= 120 {}
+    }
+    after
+}
+
+/// The command as typed that the questions printed after `answer`, if any.
+fn typed_after(terminal: &OnTerminal, answer: &str) -> Option<String> {
+    lines_after(terminal, answer).into_iter().next().filter(|line| line.starts_with("vendo "))
+}
+
+fn lines_after(terminal: &OnTerminal, answer: &str) -> Vec<String> {
     let shown = shown_lines(terminal, (40, 120));
     let answered = shown.iter().position(|line| line == answer).unwrap_or_else(|| panic!("{answer:?}: {shown:#?}"));
     shown[answered + 1..].iter().filter(|line| !line.is_empty()).cloned().collect()
@@ -5462,11 +5512,8 @@ async fn a_missing_source_or_destination_is_chosen_from_the_accounts_list_and_th
         ("sync", &["--dry-run"]),
         ("pause", &[]),
         ("pause", &["--dry-run"]),
-        ("resume", &["--output", "id"]),
         ("delete", &["--yes"]),
         ("update", &["--frequency", "6"]),
-        // No change asked for: the command says so after the choice, as when typed with the ID.
-        ("update", &[]),
     ] {
         cases.push(([&["sources", command][..], flags].concat(), sources));
     }
@@ -5475,7 +5522,6 @@ async fn a_missing_source_or_destination_is_chosen_from_the_accounts_list_and_th
         ("sync", &[]),
         ("refresh-source", &window),
         ("pause", &["--dry-run"]),
-        ("resume", &[]),
         ("delete", &["--yes"]),
         ("update", &["--frequency", "2"]),
     ] {
@@ -5515,6 +5561,20 @@ async fn a_missing_source_or_destination_is_chosen_from_the_accounts_list_and_th
         assert_eq!(asked, typed_sent, "{case}");
         // What it showed after the answer is what the typed command printed.
         assert_eq!(after_answer(&terminal, &answer), printed_lines(&typed), "{case}");
+    }
+    // Every source and destination is active: `resume` has nothing to list (decision sheet #54,
+    // VE-4126), and an `update` with no change fails before anything is asked (#58).
+    for (args, message, requests) in [
+        (&["sources", "resume"][..], "Nothing paused to resume.", 1),
+        (&["destinations", "resume", "--output", "id"], "Nothing paused to resume.", 1),
+        (&["sources", "update"], "Nothing to update — pass at least one flag.", 0),
+        (&["int", "update"], "Nothing to update — pass at least one flag.", 0),
+    ] {
+        let before = sent(&server).await.len();
+        let mut terminal = OnTerminal::start(&sandbox, args);
+        let (_, code) = terminal.finish();
+        assert_eq!((code, shown_lines(&terminal, (40, 120))), (Some(1), vec![format!("Error: {message}")]), "{args:?}");
+        assert_eq!(sent(&server).await.len() - before, requests, "{args:?}");
     }
 }
 
@@ -5570,7 +5630,7 @@ async fn sources_create_asks_for_the_app_then_its_type_and_creates_the_source_as
     // (words, the app's answer if listed, the type listed, the words typed instead, what the asking
     // sent before the command's own requests)
     let cases = [
-        // Neither: the app from the account's apps, then its type, the one row.
+        // Neither: the app from the account's apps, then its type.
         (
             &["sources", "create", "--run-now"][..],
             Some("a1b2c3d4... (Menu Shop)"),
@@ -5611,24 +5671,15 @@ async fn sources_create_asks_for_the_app_then_its_type_and_creates_the_source_as
             terminal.wait_for("type to filter]");
             let shown = shown_lines(&terminal, (40, 120));
             assert_eq!(shown[0], "? vendo sources create --app", "{case}");
-            assert_eq!(shown[1..shown.len() - 1], marked(&APP_ROWS), "{case}");
+            // The active apps that can be sources (decision sheet #54, VE-4126).
+            assert_eq!(shown[1..shown.len() - 1], marked(&APP_ROWS[..2]), "{case}");
             terminal.press("\r");
             terminal.wait_for(&format!("vendo sources create --app {app}"));
         }
         let mut last = app.map(|app| format!("? vendo sources create --app {app}"));
         if !sync_type.is_empty() {
-            terminal.wait_for("vendo sources create --sync-type");
-            terminal.wait_for("type to filter]");
-            terminal.wait_for("\u{1b}[?25h");
-            let shown = shown_lines(&terminal, (40, 120));
-            let title = shown.iter().rposition(|line| line == "? vendo sources create --sync-type").unwrap();
-            assert_eq!(
-                shown[title + 1..],
-                [format!("> {sync_type}"), "[↑↓ to move, enter to select, type to filter]".into()],
-                "{case}"
-            );
-            terminal.press("\r");
-            let answer = format!("? vendo sources create --sync-type {sync_type}");
+            // The one type the API takes is filled in, not offered as a list (decision sheet #63).
+            let answer = format!("? vendo sources create --sync-type {sync_type} · the app's type");
             terminal.wait_for(&answer[2..]);
             last = Some(answer);
         }
@@ -5704,15 +5755,14 @@ async fn destinations_create_asks_for_the_app_the_data_type_and_the_config_file_
     terminal.wait_for("type to filter]");
     let shown = shown_lines(&terminal, (40, 120));
     assert_eq!(shown[0], "? vendo destinations create --dest-app");
-    assert_eq!(shown[1..shown.len() - 1], marked(&APP_ROWS));
-    terminal.press("\u{1b}[B");
-    terminal.wait_for(&format!("> {}", APP_ROWS[1]));
+    // Only the active apps that can be destinations (decision sheet #54, VE-4126).
+    assert_eq!(shown[1..shown.len() - 1], marked(&APP_ROWS[1..2]));
     terminal.press("\r");
     terminal.wait_for("vendo destinations create --dest-app e5f6a7b8... (Analytics BQ)");
     terminal.wait_for("vendo destinations create --data-type");
     terminal.wait_for("type to filter]");
     terminal.wait_for("\u{1b}[?25h");
-    // Every data type the API takes, in its order.
+    // The current data types the API takes, in its order.
     let shown = shown_lines(&terminal, (40, 120));
     let title = shown.iter().rposition(|line| line == "? vendo destinations create --data-type").unwrap();
     assert_eq!(shown[title + 1..shown.len() - 1], marked(&DATA_TYPE_ROWS));
@@ -5779,12 +5829,8 @@ async fn esc_ctrl_c_or_ctrl_d_at_a_source_destination_type_or_path_leave_quietly
     let cases: [(&[&str], &str, Vec<String>, bool); 5] = [
         (&["sources", "delete"], "? vendo sources delete <canceled>", list("sources"), true),
         (&["int", "pause"], "? vendo destinations pause <canceled>", list("connections"), true),
-        (
-            &["sources", "create", "--app", CHOOSE_BQ],
-            "? vendo sources create --sync-type <canceled>",
-            vec![format!("GET {V1}/apps/{CHOOSE_BQ}")],
-            true,
-        ),
+        // The sync type is filled in from the app (decision sheet #63), so the app's list is asked.
+        (&["sources", "create"], "? vendo sources create --app <canceled>", list("apps"), true),
         (
             &["destinations", "create", "--dest-app", CHOOSE_BQ],
             "? vendo destinations create --data-type <canceled>",
@@ -5819,27 +5865,24 @@ async fn esc_ctrl_c_or_ctrl_d_at_a_source_destination_type_or_path_leave_quietly
 
 #[cfg(unix)]
 #[tokio::test]
-async fn with_no_source_destination_or_app_to_choose_from_it_says_so_and_is_the_usage_error() {
+async fn with_no_source_destination_or_app_to_choose_from_it_says_so_and_ends() {
     let server = MockServer::start().await;
     for list in ["apps", "sources", "connections"] {
         serve(&server, "GET", &format!("{V1}/{list}"), 200, page_of(Vec::new(), 0, false)).await;
     }
     let sandbox = Sandbox::new(&server.uri());
     for (args, nothing) in [
-        (&["sources", "get"][..], "No sources to choose from."),
-        (&["sources", "sync", "--json"], "No sources to choose from."),
-        (&["destinations", "refresh-source", "--json"], "No destinations to choose from."),
-        (&["int", "delete"], "No destinations to choose from."),
-        (&["sources", "create"], "No apps to choose from."),
-        (&["destinations", "create", "--data-type", "events"], "No apps to choose from."),
+        (&["sources", "get"][..], "No sources yet. Create one with `vendo sources create`."),
+        (&["sources", "sync", "--json"], "No sources yet. Create one with `vendo sources create`."),
+        (
+            &["destinations", "refresh-source", "--json"],
+            "No destinations yet. Create one with `vendo destinations create`.",
+        ),
+        (&["int", "delete"], "No destinations yet. Create one with `vendo destinations create`."),
+        (&["sources", "create"], "No apps yet. Create one with `vendo apps create`."),
+        (&["destinations", "create", "--data-type", "events"], "No apps yet. Create one with `vendo apps create`."),
     ] {
-        let typed = sandbox.run(args);
-        assert_eq!(typed.status.code(), Some(2));
-        let mut terminal = OnTerminal::start_with(&sandbox, args, WIDE, "", None);
-        let (_, code) = terminal.finish();
-        let expected = format!("{nothing}\n{}", text(&typed.stderr));
-        let shown = shown_lines(&terminal, (WIDE.0.into(), WIDE.1.into())).join("\n");
-        assert_eq!((code, shown), (Some(2), expected.trim_end().to_string()), "{args:?}");
+        nothing_to_choose(&sandbox, args, nothing);
     }
 }
 
@@ -6094,24 +6137,30 @@ const METRICS_LISTED: &str = "GET /api/metrics?limit=100&offset=0";
 async fn a_missing_job_model_or_metric_is_chosen_from_its_list_and_the_command_runs_as_typed() {
     let server = jobs_models_metrics_and_catalog_stub().await;
     let sandbox = Sandbox::new(&server.uri());
-    // (the rows, the second one's full ID, how its answer names it, the list's request). A job has
-    // no name: its short ID alone.
-    let jobs = (&JOB_ROWS[..], JOB_FAILED, "2e3d4c5b...", format!("GET {V1}/jobs?limit=100&offset=0"));
+    // (the rows, the full ID of the one chosen, how its answer names it, the list's request). A job
+    // has no name: its type and platform (decision sheet #69, VE-4126). `jobs cancel` lists only the
+    // jobs it can cancel and `metrics activate` only drafts (#54), so their rows are fewer.
+    let jobs_list = format!("GET {V1}/jobs?limit=100&offset=0");
+    let jobs = (JOB_ROWS.to_vec(), JOB_FAILED, "2e3d4c5b... (export, bigquery)", jobs_list.clone());
+    let cancellable =
+        vec!["1f2e3d4c...  import        shopify  running  3h ago", "3d4c5b6a...  data_quality  —        queued   —"];
+    let cancel = (cancellable, JOB_QUEUED, "3d4c5b6a... (data_quality)", jobs_list);
     let models =
-        (&MODEL_ROWS[..], MODEL_LTV, "5b6a7988... (ltv_forecast)", format!("GET {V1}/models?limit=100&offset=0"));
-    let metrics = (&METRIC_ROWS[..], METRIC_REVENUE, "798897a6... (Total Revenue)", METRICS_LISTED.to_string());
+        (MODEL_ROWS.to_vec(), MODEL_LTV, "5b6a7988... (ltv_forecast)", format!("GET {V1}/models?limit=100&offset=0"));
+    let metrics = (METRIC_ROWS.to_vec(), METRIC_REVENUE, "798897a6... (Total Revenue)", METRICS_LISTED.to_string());
+    let drafts = (vec!["798897a6...  Total Revenue  currency  draft"], METRIC_REVENUE, metrics.2, metrics.3.clone());
     let cases: [(&[&str], _); 12] = [
         (&["jobs", "get"], &jobs),
         (&["jobs", "get", "--json"], &jobs),
-        (&["jobs", "cancel", "--yes"], &jobs),
-        (&["jobs", "cancel", "--dry-run"], &jobs),
-        (&["jobs", "cancel", "--yes", "--output", "id"], &jobs),
+        (&["jobs", "cancel", "--yes"], &cancel),
+        (&["jobs", "cancel", "--dry-run"], &cancel),
+        (&["jobs", "cancel", "--yes", "--output", "id"], &cancel),
         (&["models", "get"], &models),
         (&["models", "get", "--json"], &models),
         (&["metrics", "get"], &metrics),
         (&["metrics", "get", "--json"], &metrics),
         (&["metrics", "update", "--name", "Revenue"], &metrics),
-        (&["metrics", "activate", "--json"], &metrics),
+        (&["metrics", "activate", "--json"], &drafts),
         (&["metrics", "delete", "--yes"], &metrics),
     ];
     for (args, (rows, chosen, named, list)) in cases {
@@ -6125,9 +6174,11 @@ async fn a_missing_job_model_or_metric_is_chosen_from_its_list_and_the_command_r
         expected.extend(marked(rows));
         expected.push("[↑↓ to move, enter to select, type to filter]".to_string());
         assert_eq!(shown_lines(&terminal, (40, 120)), expected, "{case}");
-        // Down to the second, which Enter chooses.
-        terminal.press("\u{1b}[B");
-        terminal.wait_for(&format!("> {}", rows[1]));
+        // Down to the second (the one row of a list of one), which Enter chooses.
+        if rows.len() > 1 {
+            terminal.press("\u{1b}[B");
+            terminal.wait_for(&format!("> {}", rows[1]));
+        }
         terminal.press("\r");
         let answer = format!("? {path} {named}");
         terminal.wait_for(&answer[2..]);
@@ -6135,6 +6186,7 @@ async fn a_missing_job_model_or_metric_is_chosen_from_its_list_and_the_command_r
         let mut asked = sent(&server).await[before..].to_vec();
         // The same command typed with the full ID, on a pipe.
         let typed = sandbox.run(&[&args[..2], &[*chosen][..], &args[2..]].concat());
+        assert!(typed_after(&terminal, &answer).is_some_and(|line| line.contains(chosen)), "{case}");
         let typed_sent = sent(&server).await[before + asked.len()..].to_vec();
         assert_eq!((code, typed.status.code()), (Some(0), Some(0)), "{case}: {}", text(&typed.stderr));
         assert_eq!(asked.remove(0), *list, "{case}");
@@ -6149,16 +6201,20 @@ async fn a_missing_job_model_or_metric_is_chosen_from_its_list_and_the_command_r
 async fn typing_filters_the_jobs_models_metrics_and_platforms_by_any_column() {
     let server = jobs_models_metrics_and_catalog_stub().await;
     let sandbox = Sandbox::new(&server.uri());
-    let active = [METRIC_ROWS[0], METRIC_ROWS[2]];
+    // `jobs cancel` lists the jobs it can cancel, `metrics activate` the drafts (#54, VE-4126), padded
+    // to their own columns.
+    let cancellable =
+        ["1f2e3d4c...  import        shopify  running  3h ago", "3d4c5b6a...  data_quality  —        queued   —"];
+    let drafts = ["798897a6...  Total Revenue  currency  draft"];
     for (args, typed, rows) in [
         (&["jobs", "get"][..], "BIGQUERY", &JOB_ROWS[1..2]),
         (&["jobs", "get"], "3d4c5b6a", &JOB_ROWS[2..]),
-        (&["jobs", "cancel"], "ago", &JOB_ROWS[..2]),
-        (&["jobs", "cancel"], "QUEUED", &JOB_ROWS[2..]),
+        (&["jobs", "cancel"], "ago", &cancellable[..1]),
+        (&["jobs", "cancel"], "QUEUED", &cancellable[1..]),
         (&["models", "get"], "LTV", &MODEL_ROWS[1..]),
         (&["models", "get"], "yes", &MODEL_ROWS[..1]),
         (&["metrics", "get"], "revenue", &METRIC_ROWS[1..2]),
-        (&["metrics", "activate"], "active", &active[..]),
+        (&["metrics", "activate"], "DRAFT", &drafts[..]),
         (&["metrics", "delete"], "8897A6B5...", &METRIC_ROWS[2..]),
         (&["catalog", "get"], "SHOP", &PLATFORM_ROWS[1..]),
         (&["catalog", "credential-schema"], "big", &PLATFORM_ROWS[..1]),
@@ -6182,13 +6238,13 @@ async fn typing_filters_the_jobs_models_metrics_and_platforms_by_any_column() {
     terminal.wait_for("vendo metrics get 8897a6b5... (CTR)");
     assert_eq!(terminal.finish().1, Some(0));
     assert_eq!(sent(&server).await.last().unwrap(), &format!("GET /api/metrics/{METRIC_CTR}"));
-    // A job, which has no name, is answered by its short ID alone.
+    // A job, which has no name, is answered by its type and platform (#69), here its type alone.
     let mut terminal = OnTerminal::start(&sandbox, &["jobs", "get", "--json"]);
     terminal.wait_for("type to filter]");
     terminal.press("data_quality\r");
     let (_, code) = terminal.finish();
     assert_eq!(code, Some(0));
-    assert!(shown_lines(&terminal, (40, 120)).iter().any(|line| line == "? vendo jobs get 3d4c5b6a..."));
+    assert!(shown_lines(&terminal, (40, 120)).iter().any(|line| line == "? vendo jobs get 3d4c5b6a... (data_quality)"));
     assert_eq!(sent(&server).await.last().unwrap(), &format!("GET {V1}/jobs/{JOB_QUEUED}"));
 }
 
@@ -6309,27 +6365,48 @@ async fn metrics_create_asks_for_the_name_then_the_definition_path_and_posts_the
 
 #[cfg(unix)]
 #[tokio::test]
-async fn metrics_update_with_no_change_asks_for_the_metric_then_says_no_updates_provided() {
-    // Q13's default (the literal decision): the metric is asked for, then the command fails as it
-    // does typed with an ID and no change, in its own words (not the "Nothing to update" of apps,
-    // sources and destinations), exit 1.
+async fn jobs_tail_with_no_target_offers_the_running_jobs() {
+    // Decision sheet #70 (VE-4126): at a terminal, `vendo jobs tail` with no job, source or
+    // destination lists the queued and running jobs; elsewhere it is the target error as before.
     let server = jobs_models_metrics_and_catalog_stub().await;
     let sandbox = Sandbox::new(&server.uri());
-    let mut terminal = OnTerminal::start(&sandbox, &["metrics", "update"]);
+    let typed = sandbox.run(&["jobs", "tail"]);
+    assert!(text(&typed.stderr).contains("Specify exactly one target"), "{}", text(&typed.stderr));
+    assert!(sent(&server).await.is_empty());
+    let mut terminal = OnTerminal::start(&sandbox, &["jobs", "tail"]);
     terminal.wait_for("type to filter]");
-    terminal.press("\r");
-    let answer = "? vendo metrics update 6a798897... (ROAS)";
-    terminal.wait_for(&answer[2..]);
-    let (_, code) = terminal.finish();
-    let typed = sandbox.run(&["metrics", "update", METRIC_ROAS]);
-    assert_eq!((typed.status.code(), printed_lines(&typed)), (Some(1), vec!["Error: No updates provided".to_string()]));
-    assert_eq!((code, after_answer(&terminal, answer)), (Some(1), printed_lines(&typed)));
-    assert_eq!(sent(&server).await, [METRICS_LISTED]);
+    let mut expected = vec!["? vendo jobs tail".to_string()];
+    expected.extend(marked(&[
+        "1f2e3d4c...  import        shopify  running  3h ago",
+        "3d4c5b6a...  data_quality  —        queued   —",
+    ]));
+    expected.push("[↑↓ to move, enter to select, type to filter]".to_string());
+    assert_eq!(shown_lines(&terminal, (40, 120)), expected);
+    terminal.press("\u{1b}");
+    assert_eq!(terminal.finish().1, Some(0));
+    assert_eq!(sent(&server).await, [format!("GET {V1}/jobs?limit=100&offset=0")]);
 }
 
 #[cfg(unix)]
 #[tokio::test]
-async fn catalog_get_lists_only_the_ready_platforms_with_a_key_and_no_account_and_shows_the_one_chosen() {
+async fn metrics_update_with_no_change_says_no_updates_provided_before_asking() {
+    // Decision sheet #58 (VE-4126): with no change there is no point choosing a metric, so the
+    // command fails first, in its own words (not the "Nothing to update" of apps, sources and
+    // destinations), exit 1 with nothing sent, as it does typed with an ID and no change.
+    let server = jobs_models_metrics_and_catalog_stub().await;
+    let sandbox = Sandbox::new(&server.uri());
+    let mut terminal = OnTerminal::start(&sandbox, &["metrics", "update"]);
+    let (_, code) = terminal.finish();
+    assert!(!terminal.screen.contains("type to filter"));
+    let typed = sandbox.run(&["metrics", "update", METRIC_ROAS]);
+    assert_eq!((typed.status.code(), printed_lines(&typed)), (Some(1), vec!["Error: No updates provided".to_string()]));
+    assert_eq!((code, shown_lines(&terminal, (40, 120))), (Some(1), printed_lines(&typed)));
+    assert!(sent(&server).await.is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn catalog_get_lists_every_platform_with_a_key_and_no_account_and_shows_the_one_chosen() {
     let server = jobs_models_metrics_and_catalog_stub().await;
     let sandbox = Sandbox::new(&server.uri());
     // The catalog is the key's: typed, `catalog get shopify` works without an account, and so does
@@ -6347,10 +6424,10 @@ async fn catalog_get_lists_only_the_ready_platforms_with_a_key_and_no_account_an
         let before = sent(&server).await.len();
         let mut terminal = OnTerminal::start(&sandbox, args);
         terminal.wait_for("type to filter]");
-        // The platforms ready to connect, as `vendo catalog list` lists them by default: not the one
-        // on request.
+        // Every platform, as `vendo catalog list --all` lists them: `catalog get` describes one on
+        // request too (decision sheet #67, VE-4126).
         let mut expected = vec![format!("? {path}")];
-        expected.extend(marked(&PLATFORM_ROWS));
+        expected.extend(marked(&[PLATFORM_ROWS[0], PLATFORM_ROWS[1], "HubSpot   hubspot   ads  source"]));
         expected.push("[↑↓ to move, enter to select, type to filter]".to_string());
         assert_eq!(shown_lines(&terminal, (40, 120)), expected, "{case}");
         terminal.press("\u{1b}[B");
@@ -6363,7 +6440,11 @@ async fn catalog_get_lists_only_the_ready_platforms_with_a_key_and_no_account_an
         let typed = sandbox.run(&[&args[..2], &["shopify"][..], &args[2..]].concat());
         let typed_sent = sent(&server).await[before + asked.len()..].to_vec();
         assert_eq!((code, typed.status.code()), (Some(0), Some(0)), "{case}: {}", text(&typed.stderr));
-        assert_eq!((asked[0].as_str(), &asked[1..]), ("GET /api/v1/catalog", &typed_sent[..]), "{case}");
+        assert_eq!(
+            (asked[0].as_str(), &asked[1..]),
+            ("GET /api/v1/catalog?include_request_access=true", &typed_sent[..]),
+            "{case}"
+        );
         assert_eq!(typed_sent, [format!("GET {CATALOG}/shopify")], "{case}");
         assert_eq!(after_answer(&terminal, &answer), printed_lines(&typed), "{case}");
     }
@@ -6438,7 +6519,12 @@ async fn esc_ctrl_c_or_ctrl_d_at_a_job_model_metric_platform_or_metric_question_
         ),
         (&["metrics", "delete"], "? vendo metrics delete <canceled>", vec![METRICS_LISTED.into()], true),
         (&["metrics", "update", "--name", "X"], "? vendo metrics update <canceled>", vec![METRICS_LISTED.into()], true),
-        (&["catalog", "get"], "? vendo catalog get <canceled>", vec!["GET /api/v1/catalog".into()], true),
+        (
+            &["catalog", "get"],
+            "? vendo catalog get <canceled>",
+            vec!["GET /api/v1/catalog?include_request_access=true".into()],
+            true,
+        ),
         (&["metrics", "create"], "? vendo metrics create --name <canceled>", vec![], false),
         (&["metrics", "create", "--name", "ROAS"], "? vendo metrics create --definition <canceled>", vec![], false),
     ];
@@ -6463,7 +6549,7 @@ async fn esc_ctrl_c_or_ctrl_d_at_a_job_model_metric_platform_or_metric_question_
 
 #[cfg(unix)]
 #[tokio::test]
-async fn with_no_job_model_metric_or_platform_to_choose_from_it_says_so_and_is_the_usage_error() {
+async fn with_no_job_model_metric_or_platform_to_choose_from_it_says_so_and_ends() {
     let server = MockServer::start().await;
     for list in ["jobs", "models"] {
         serve(&server, "GET", &format!("{V1}/{list}"), 200, page_of(Vec::new(), 0, false)).await;
@@ -6471,23 +6557,19 @@ async fn with_no_job_model_metric_or_platform_to_choose_from_it_says_so_and_is_t
     serve(&server, "GET", "/api/metrics", 200, json!({ "metrics": [], "total": 0, "limit": 100, "offset": 0 })).await;
     serve_catalog(&server, false, json!({ "data": [], "meta": { "selfServeTotal": 0, "requestAccessTotal": 0 } }))
         .await;
+    // `catalog get` lists every platform (decision sheet #67, VE-4126).
+    serve_catalog(&server, true, json!({ "data": [] })).await;
     let sandbox = Sandbox::new(&server.uri());
     for (args, nothing) in [
         (&["jobs", "get"][..], "No jobs to choose from."),
         (&["jobs", "cancel", "--json"], "No jobs to choose from."),
         (&["models", "get"], "No models to choose from."),
-        (&["metrics", "activate"], "No metrics to choose from."),
-        (&["metrics", "delete", "--json"], "No metrics to choose from."),
+        (&["metrics", "activate"], "No metrics yet. Create one with `vendo metrics create`."),
+        (&["metrics", "delete", "--json"], "No metrics yet. Create one with `vendo metrics create`."),
         (&["catalog", "get"], "No platforms to choose from."),
         (&["catalog", "credential-schema", "--json"], "No platforms to choose from."),
     ] {
-        let typed = sandbox.run(args);
-        assert_eq!(typed.status.code(), Some(2));
-        let mut terminal = OnTerminal::start_with(&sandbox, args, WIDE, "", None);
-        let (_, code) = terminal.finish();
-        let expected = format!("{nothing}\n{}", text(&typed.stderr));
-        let shown = shown_lines(&terminal, (WIDE.0.into(), WIDE.1.into())).join("\n");
-        assert_eq!((code, shown), (Some(2), expected.trim_end().to_string()), "{args:?}");
+        nothing_to_choose(&sandbox, args, nothing);
     }
 }
 
@@ -6535,7 +6617,7 @@ async fn a_job_model_metric_or_platform_list_that_fails_is_the_error_and_nothing
             format!("GET {V1}/jobs?limit=100&offset=0"),
             format!("GET {V1}/models?limit=100&offset=0"),
             METRICS_LISTED.to_string(),
-            "GET /api/v1/catalog".to_string(),
+            "GET /api/v1/catalog?include_request_access=true".to_string(),
             METRICS_LISTED.to_string(),
             format!("GET {V1}/jobs?limit=100&offset=0"),
         ]
@@ -7018,7 +7100,7 @@ async fn esc_ctrl_c_or_ctrl_d_at_a_measurement_or_dictionary_list_or_question_le
 
 #[cfg(unix)]
 #[tokio::test]
-async fn with_no_methodology_or_dictionary_entry_to_choose_from_it_says_so_and_is_the_usage_error() {
+async fn with_no_methodology_or_dictionary_entry_to_choose_from_it_says_so_and_ends() {
     let server = MockServer::start().await;
     serve(&server, "GET", "/api/measurement/methodologies", 200, json!({ "data": { "methodologies": [] } })).await;
     serve(&server, "GET", &format!("{V1}/dictionary"), 200, page_of(Vec::new(), 0, false)).await;
@@ -7027,30 +7109,22 @@ async fn with_no_methodology_or_dictionary_entry_to_choose_from_it_says_so_and_i
         (&["measurement", "methodologies", "get"][..], "No methodologies to choose from."),
         (&["measurement", "methodologies", "get", "--json"], "No methodologies to choose from."),
     ] {
-        let typed = sandbox.run(args);
-        assert_eq!(typed.status.code(), Some(2));
-        let mut terminal = OnTerminal::start_with(&sandbox, args, WIDE, "", None);
-        let (_, code) = terminal.finish();
-        let expected = format!("{nothing}\n{}", text(&typed.stderr));
-        let shown = shown_lines(&terminal, (WIDE.0.into(), WIDE.1.into())).join("\n");
-        assert_eq!((code, shown), (Some(2), expected.trim_end().to_string()), "{args:?}");
+        nothing_to_choose(&sandbox, args, nothing);
     }
-    // The dictionary: a type is chosen, then it has no entries.
+    // The dictionary: a type is chosen, it has no entries, and the subject types open again
+    // (decision sheet #68, VE-4126); Esc then leaves.
     for args in [&["dictionary", "get"][..], &["dictionary", "get", "--json"]] {
-        let typed = sandbox.run(args);
-        assert_eq!(typed.status.code(), Some(2));
+        assert_eq!(sandbox.run(args).status.code(), Some(2));
         let mut terminal = OnTerminal::start_with(&sandbox, args, WIDE, "", None);
         terminal.wait_for("type to filter]");
         terminal.press("\u{1b}[B");
         terminal.wait_for("> prop");
         terminal.press("\r");
+        terminal.wait_for("No prop entries yet. Choose another subject type.");
+        terminal.wait_for("type to filter]");
+        terminal.press("\u{1b}");
         let (_, code) = terminal.finish();
-        let expected = format!(
-            "? vendo dictionary get · subject type prop\nNo prop entries to choose from.\n{}",
-            text(&typed.stderr)
-        );
-        let shown = shown_lines(&terminal, (WIDE.0.into(), WIDE.1.into())).join("\n");
-        assert_eq!((code, shown), (Some(2), expected.trim_end().to_string()), "{args:?}");
+        assert_eq!(code, Some(0), "{args:?}");
     }
     let mut expected = vec![METHODOLOGIES_LISTED.to_string(); 2];
     expected.extend([dictionary_listed("prop"), dictionary_listed("prop")]);
@@ -8869,7 +8943,7 @@ const JOBS_BROWSED: Browsed = Browsed {
         "2e3d4c5b...  export        bigquery  failed   —       1d ago  30m",
         "3d4c5b6a...  data_quality  —         queued   queued  —       —",
     ],
-    names: ["", "", ""],
+    names: ["import, shopify", "export, bigquery", "data_quality"],
     footer: "3 jobs",
     actions: [&["tail", "cancel"], &[], &["tail", "cancel"]],
 };
@@ -9226,7 +9300,7 @@ async fn tail_on_a_running_job_follows_it_exactly_as_jobs_tail_does() {
     let sandbox = Sandbox::new(&server.uri());
     let mut terminal = JOBS_BROWSED.menu_of(&sandbox, &["jobs", "list"], 0);
     terminal.press("\r");
-    let answered = "? vendo jobs tail 1f2e3d4c...";
+    let answered = "? vendo jobs tail 1f2e3d4c... (import, shopify)";
     terminal.wait_for(&answered[2..]);
     let (rest, code) = terminal.finish();
     let asked = sent(&server).await;

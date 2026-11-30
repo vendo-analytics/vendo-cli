@@ -197,6 +197,9 @@ pub struct Parsed {
 /// been typed ([`asked_values`], VE-3881).
 pub async fn parse(mut args: Vec<OsString>) -> Parsed {
     let mut asked = false;
+    // Whether the last words came from a group's menu, whose answered line a list or question for
+    // a missing value then takes the place of (decision sheet #72).
+    let mut from_menu = false;
     loop {
         let cmd = command();
         let typed = rewrite_hidden_paths(&cmd, args.clone());
@@ -211,15 +214,20 @@ pub async fn parse(mut args: Vec<OsString>) -> Parsed {
         };
         if let Some(chosen) = chosen_command(&cmd, &args, &err) {
             args = chosen;
+            from_menu = true;
             continue;
         }
         if let Some(chosen) = chosen_profile(&cmd, &args, &err) {
             args = chosen;
             continue;
         }
+        if let Some(without) = without_bare_option(&cmd, &args, &err) {
+            args = without;
+            continue;
+        }
         if !asked {
             asked = true;
-            if let Some(filled) = asked_values(&cmd, &args, &typed, &err, json_word).await {
+            if let Some(filled) = asked_values(&cmd, &args, &typed, &err, json_word, from_menu).await {
                 args = filled;
                 continue;
             }
@@ -247,8 +255,22 @@ async fn asked_values(
     typed: &[OsString],
     err: &clap::Error,
     json: bool,
+    from_menu: bool,
 ) -> Option<Vec<OsString>> {
-    crate::ask::missing_values(root, args, typed, err, json).await
+    crate::ask::missing_values(root, args, typed, err, json, from_menu).await
+}
+
+/// A required option typed with no value, left out so that its value is asked for
+/// ([`crate::ask::without_bare_option`]).
+#[cfg(feature = "menu")]
+fn without_bare_option(root: &clap::Command, args: &[OsString], err: &clap::Error) -> Option<Vec<OsString>> {
+    crate::ask::without_bare_option(root, args, err)
+}
+
+/// A build without the `menu` feature keeps clap's error for an option typed with no value.
+#[cfg(not(feature = "menu"))]
+fn without_bare_option(_root: &clap::Command, _args: &[OsString], _err: &clap::Error) -> Option<Vec<OsString>> {
+    None
 }
 
 /// A build without the `menu` feature asks for nothing (VE-3881): a missing value is the usage
@@ -260,6 +282,7 @@ async fn asked_values(
     _typed: &[OsString],
     _err: &clap::Error,
     _json: bool,
+    _from_menu: bool,
 ) -> Option<Vec<OsString>> {
     None
 }
@@ -461,7 +484,7 @@ const MOVED: [(&str, &str, &[&str]); 3] = [
 /// command, and `vendo <group> help [<command>…]` (the `help` row the group screens dropped),
 /// which runs `vendo help <group> [<command>…]`. A `help` after a command that is not a group is
 /// that command's argument (`vendo dictionary search help`) and stays.
-fn rewrite_hidden_paths(root: &clap::Command, mut args: Vec<OsString>) -> Vec<OsString> {
+pub(crate) fn rewrite_hidden_paths(root: &clap::Command, mut args: Vec<OsString>) -> Vec<OsString> {
     let CommandWords { at, mut path, help, .. } = command_words(root, &args);
     let moved = MOVED.iter().find(|(from, name, _)| path.len() >= 2 && path[0] == *from && path[1] == *name);
     if let Some((_, _, target)) = moved {
