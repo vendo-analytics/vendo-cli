@@ -435,10 +435,55 @@ pub fn without_bare_option(root: &clap::Command, args: &[OsString], err: &clap::
     let mut without = args.to_vec();
     without.remove(at);
     let typed = crate::cli::rewrite_hidden_paths(root, without.clone());
+    // Only when the value missing then is this option's: an optional one typed bare
+    // (`metrics create --name ROAS --format`) keeps clap's error, though another value is missing.
+    let names_it = |missing: &str| missing == long || missing.starts_with(&format!("{long} "));
     match root.clone().try_get_matches_from(typed) {
-        Err(err) if err.kind() == ErrorKind::MissingRequiredArgument => Some(without),
+        Err(err) if err.kind() == ErrorKind::MissingRequiredArgument => match err.get(ContextKind::InvalidArg) {
+            Some(ContextValue::Strings(missing)) if missing.iter().any(|missing| names_it(missing)) => Some(without),
+            _ => None,
+        },
         _ => None,
     }
+}
+
+/// `args` without a required option typed with an empty value (`--name ""`, `--name=`), which clap
+/// takes, so that its value is asked for as when left out (decision sheet #61, VE-4126). `None`
+/// when there is none, or where nothing can be asked ([`output::can_show_menu`]).
+pub fn without_empty_option(root: &clap::Command, args: &[OsString], typed: &[OsString]) -> Option<Vec<OsString>> {
+    use clap::parser::ValueSource;
+    if !output::can_show_menu() {
+        return None;
+    }
+    let matches = root.clone().ignore_errors(true).try_get_matches_from(typed).ok()?;
+    let (mut command, mut matched) = (root, &matches);
+    while let Some((name, sub)) = matched.subcommand() {
+        command = command.find_subcommand(name)?;
+        matched = sub;
+    }
+    let empty = command.get_arguments().find(|arg| {
+        arg.is_required_set()
+            && arg.get_long().is_some()
+            && matched.value_source(arg.get_id().as_str()) == Some(ValueSource::CommandLine)
+            && matched
+                .try_get_raw(arg.get_id().as_str())
+                .ok()
+                .flatten()
+                .is_some_and(|mut values| values.all(|value| value.is_empty()))
+    })?;
+    let long = format!("--{}", empty.get_long()?);
+    let mut without = args.to_vec();
+    if let Some(at) = without.iter().rposition(|arg| arg == &OsString::from(format!("{long}="))) {
+        without.remove(at);
+    } else {
+        let at = without.iter().rposition(|arg| arg == &OsString::from(&long))?;
+        if without.get(at + 1).is_some_and(|value| value.is_empty()) {
+            without.drain(at..at + 2);
+        } else {
+            return None;
+        }
+    }
+    Some(without)
 }
 
 /// What the words leave out of the command they run.
@@ -552,7 +597,10 @@ async fn choose_listed(client: &Client, listed: Listed, only: Option<Only>, titl
     }
     let answer = |row: &Value| named(short_id(&Job(row).id()), &listed.name(row));
     let note = cut.then(|| shown_of("newest", short_ids::PAGE * short_ids::MAX_PAGES));
-    let chosen = choose(title, listed.plural(), &rows, note, |row| fitted_name(listed.cells(row)), answer)?;
+    // Typing filters by the whole name, which the row may cut short (decision sheet #74).
+    let search = |row: &Value| listed.cells(row).join("  ");
+    let cells = |row: &Value| fitted_name(listed.cells(row));
+    let chosen = choose_searching(title, listed.plural(), &rows, note, cells, Some(search), answer)?;
     Some(rows[chosen].clone())
 }
 
@@ -646,7 +694,7 @@ async fn choose_dictionary_entry(client: &Client, title: &str, json: bool) -> Op
     let mut cursor = 0;
     loop {
         let rows: Vec<ValueRow> =
-            SUBJECT_TYPES.iter().map(|t| ValueRow { shown: as_text(t), answer: as_text(t) }).collect();
+            SUBJECT_TYPES.iter().map(|t| ValueRow { shown: as_text(t), answer: as_text(t), search: None }).collect();
         let at = output::choose_value(&types_title, &rows, None, cursor)?;
         let subject_type = SUBJECT_TYPES[at];
         let page = |offset: usize| async move {
@@ -767,13 +815,34 @@ fn choose<T>(
     cells: impl Fn(&T) -> Vec<String>,
     answer: impl Fn(&T) -> String,
 ) -> Option<usize> {
+    choose_searching(title, plural, items, cut, cells, None::<fn(&T) -> String>, answer)
+}
+
+/// [`choose`] with `search`, the text typing filters each item by when its row shows less than it
+/// holds (a name cut to `…`, [`fitted_name`]).
+fn choose_searching<T>(
+    title: &str,
+    plural: &str,
+    items: &[T],
+    cut: Option<String>,
+    cells: impl Fn(&T) -> Vec<String>,
+    search: Option<impl Fn(&T) -> String>,
+    answer: impl Fn(&T) -> String,
+) -> Option<usize> {
     if items.is_empty() {
         eprintln!("No {plural} to choose from.");
         return None;
     }
     let shown = padded(items.iter().map(cells).collect());
-    let rows: Vec<ValueRow> =
-        shown.into_iter().zip(items).map(|(shown, item)| ValueRow { shown, answer: answer(item) }).collect();
+    let rows: Vec<ValueRow> = shown
+        .into_iter()
+        .zip(items)
+        .map(|(shown, item)| ValueRow {
+            shown,
+            answer: answer(item),
+            search: search.as_ref().map(|search| search(item)),
+        })
+        .collect();
     output::choose_value(title, &rows, cut.as_deref(), 0)
 }
 

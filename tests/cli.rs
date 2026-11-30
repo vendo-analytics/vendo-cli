@@ -6365,6 +6365,55 @@ async fn metrics_create_asks_for_the_name_then_the_definition_path_and_posts_the
 
 #[cfg(unix)]
 #[tokio::test]
+async fn a_required_option_typed_bare_or_empty_is_asked_for_and_an_optional_one_keeps_the_error() {
+    // Decision sheet #61 (VE-4126): `--name` with no value, `--name ""` and `--name=` ask for the
+    // name as when it is left out; an optional option typed bare keeps clap's error, though another
+    // value is missing too.
+    let server = jobs_models_metrics_and_catalog_stub().await;
+    let sandbox = Sandbox::new(&server.uri());
+    for args in [
+        &["metrics", "create", "--format", "multiplier", "--name"][..],
+        &["metrics", "create", "--name", "", "--format", "multiplier"],
+        &["metrics", "create", "--name=", "--format", "multiplier"],
+    ] {
+        let mut terminal = OnTerminal::start(&sandbox, args);
+        terminal.wait_for("vendo metrics create --name");
+        terminal.press("\u{1b}");
+        let (rest, code) = terminal.finish();
+        assert_eq!(code, Some(0), "{args:?}: {rest:?}");
+        assert!(plain(&terminal.screen).contains("vendo metrics create --name <canceled>"), "{args:?}");
+    }
+    let mut terminal = OnTerminal::start(&sandbox, &["metrics", "create", "--name", "ROAS", "--format"]);
+    let (rest, code) = terminal.finish();
+    assert_eq!(code, Some(2), "{rest:?}");
+    assert!(plain(&terminal.screen).contains("a value is required for '--format"), "{:?}", terminal.screen);
+    assert!(sent(&server).await.is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn typing_filters_by_the_part_of_a_long_name_the_row_cuts_off() {
+    let server = MockServer::start().await;
+    let long = format!("{} Unique", "a".repeat(32));
+    let apps = vec![
+        app_to_choose(MENU_APP, &long, "shopify", &["source"], "active"),
+        app_to_choose(CHOOSE_BQ, "Analytics BQ", "bigquery", &["source"], "active"),
+    ];
+    serve(&server, "GET", &format!("{V1}/apps"), 200, page_of(apps, 0, false)).await;
+    let sandbox = Sandbox::new(&server.uri());
+    let mut terminal = OnTerminal::start(&sandbox, &["apps", "get"]);
+    terminal.wait_for("type to filter]");
+    terminal.press("unique");
+    terminal.wait_for("vendo apps get unique");
+    terminal.wait_for("\u{1b}[?25h");
+    let short = format!("{}…", "a".repeat(31));
+    assert_eq!(listed_rows(&terminal), marked(&[format!("a1b2c3d4...  {short}  shopify   source  active").as_str()]));
+    terminal.press("\u{1b}");
+    assert_eq!(terminal.finish().1, Some(0));
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn jobs_tail_with_no_target_offers_the_running_jobs() {
     // Decision sheet #70 (VE-4126): at a terminal, `vendo jobs tail` with no job, source or
     // destination lists the queued and running jobs; elsewhere it is the target error as before.

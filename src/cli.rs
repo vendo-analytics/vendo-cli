@@ -204,6 +204,10 @@ pub async fn parse(mut args: Vec<OsString>) -> Parsed {
         let cmd = command();
         let typed = rewrite_hidden_paths(&cmd, args.clone());
         let json_word = json_word(&typed);
+        if let Some(without) = without_empty_option(&cmd, &args, &typed) {
+            args = without;
+            continue;
+        }
         let err = match cmd.clone().try_get_matches_from(typed.clone()) {
             Ok(matches) => {
                 let mut cli = Cli::from_arg_matches(&matches).unwrap_or_else(|err| exit_with(err, json_word));
@@ -265,6 +269,19 @@ async fn asked_values(
 #[cfg(feature = "menu")]
 fn without_bare_option(root: &clap::Command, args: &[OsString], err: &clap::Error) -> Option<Vec<OsString>> {
     crate::ask::without_bare_option(root, args, err)
+}
+
+/// A required option typed with an empty value, left out so that its value is asked for
+/// ([`crate::ask::without_empty_option`]).
+#[cfg(feature = "menu")]
+fn without_empty_option(root: &clap::Command, args: &[OsString], typed: &[OsString]) -> Option<Vec<OsString>> {
+    crate::ask::without_empty_option(root, args, typed)
+}
+
+/// A build without the `menu` feature takes an empty value as typed.
+#[cfg(not(feature = "menu"))]
+fn without_empty_option(_root: &clap::Command, _args: &[OsString], _typed: &[OsString]) -> Option<Vec<OsString>> {
+    None
 }
 
 /// A build without the `menu` feature keeps clap's error for an option typed with no value.

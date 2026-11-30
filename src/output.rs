@@ -977,7 +977,7 @@ pub fn choose_command(title: &str, commands: &[MenuCommand]) -> Option<usize> {
     let width = commands.iter().map(|command| command.name.chars().count()).max()?;
     let rows: Vec<String> = commands.iter().map(|command| MenuRow { command, width }.to_string()).collect();
     let hint = inquire::Select::<&str>::DEFAULT_HELP_MESSAGE?;
-    select(title, &rows, hint, &|at| commands[at].name.clone(), false, 0)
+    select(title, &rows, None, hint, &|at| commands[at].name.clone(), false, 0)
 }
 
 /// A row of [`choose_value`]'s list: what the list shows (typing filters by it), and what the
@@ -986,6 +986,9 @@ pub fn choose_command(title: &str, commands: &[MenuCommand]) -> Option<usize> {
 pub struct ValueRow {
     pub shown: String,
     pub answer: String,
+    /// What typing filters by when the row shows less than it holds (a name cut to `…`): the whole
+    /// text. `None`: the row as shown.
+    pub search: Option<String>,
 }
 
 #[cfg(feature = "menu")]
@@ -1013,7 +1016,8 @@ pub fn choose_value(title: &str, rows: &[ValueRow], note: Option<&str>, cursor: 
         None => hint.to_string(),
     };
     let shown: Vec<String> = rows.iter().map(|row| row.shown.clone()).collect();
-    select(title, &shown, &hint, &|at| rows[at].answer.clone(), true, cursor)
+    let search: Vec<String> = rows.iter().map(|row| row.search.clone().unwrap_or_else(|| row.shown.clone())).collect();
+    select(title, &shown, Some(&search), &hint, &|at| rows[at].answer.clone(), true, cursor)
 }
 
 /// Runs `fut` behind a spinner, as [`run_action`] does, while a list or question for a missing value
@@ -1163,12 +1167,14 @@ impl std::fmt::Display for Fitted {
 /// free ([`fitted`]); ↑↓ move, typing filters by substring in any case, as inquire's own filter
 /// does, over the row as it is, so text the screen breaks still matches; Enter chooses, and
 /// `answer` of the chosen row's index replaces the list after the title ([`fitted_answer`]).
-/// `discard` throws away the keys typed before it opened ([`discard_typed_ahead`]). The cursor starts
-/// on the row at `cursor`.
+/// `search`, when given, is the text typing filters each row by instead of the row itself. `discard`
+/// throws away the keys typed before it opened ([`discard_typed_ahead`]). The cursor starts on the row
+/// at `cursor`.
 #[cfg(feature = "menu")]
 fn select(
     title: &str,
     rows: &[String],
+    search: Option<&[String]>,
     hint: &str,
     answer: &dyn Fn(usize) -> String,
     discard: bool,
@@ -1178,8 +1184,14 @@ fn select(
     let (columns, lines) = screen_size();
     let (page, height) = menu_page(title, rows, Some(hint), (columns, lines));
     // A row after its mark and a space (`> `, `^ `, `v `).
-    let fitted_rows: Vec<Fitted> =
-        rows.iter().map(|text| Fitted { text: text.clone(), shown: fitted(text, 2, columns) }).collect();
+    let fitted_rows: Vec<Fitted> = rows
+        .iter()
+        .enumerate()
+        .map(|(at, text)| Fitted {
+            text: search.and_then(|search| search.get(at)).unwrap_or(text).clone(),
+            shown: fitted(text, 2, columns),
+        })
+        .collect();
     // The brackets broken with the hint, as inquire writes them around it.
     let bracketed = fitted(&format!("[{hint}]"), 0, columns);
     let hint = &bracketed[1..bracketed.len() - 1];
