@@ -6375,6 +6375,9 @@ async fn a_required_option_typed_bare_or_empty_is_asked_for_and_an_optional_one_
         &["metrics", "create", "--format", "multiplier", "--name"][..],
         &["metrics", "create", "--name", "", "--format", "multiplier"],
         &["metrics", "create", "--name=", "--format", "multiplier"],
+        // The empty value overrides the earlier one (`args_override_self`), so it is asked for too.
+        &["metrics", "create", "--name=Old", "--format", "multiplier", "--name="],
+        &["metrics", "create", "--name", "Old", "--name", "", "--format", "multiplier"],
     ] {
         let mut terminal = OnTerminal::start(&sandbox, args);
         terminal.wait_for("vendo metrics create --name");

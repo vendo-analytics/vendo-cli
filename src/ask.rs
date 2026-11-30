@@ -472,16 +472,28 @@ pub fn without_empty_option(root: &clap::Command, args: &[OsString], typed: &[Os
                 .is_some_and(|mut values| values.all(|value| value.is_empty()))
     })?;
     let long = format!("--{}", empty.get_long()?);
-    let mut without = args.to_vec();
-    if let Some(at) = without.iter().rposition(|arg| arg == &OsString::from(format!("{long}="))) {
-        without.remove(at);
-    } else {
-        let at = without.iter().rposition(|arg| arg == &OsString::from(&long))?;
-        if without.get(at + 1).is_some_and(|value| value.is_empty()) {
-            without.drain(at..at + 2);
-        } else {
-            return None;
+    let with_value = format!("{long}=");
+    // `args_override_self`: the last occurrence wins, and it is empty, so every earlier one goes too, or an
+    // overridden `--name=Old` would come back once the empty one is removed.
+    let mut without = Vec::with_capacity(args.len());
+    let (mut removed, mut words) = (false, args.iter());
+    while let Some(arg) = words.next() {
+        if arg == "--" {
+            without.push(arg.clone());
+            without.extend(words.cloned());
+            break;
         }
+        if arg.to_str().is_some_and(|text| text.starts_with(&with_value)) {
+            removed = true;
+        } else if arg == OsString::from(&long).as_os_str() {
+            words.next();
+            removed = true;
+        } else {
+            without.push(arg.clone());
+        }
+    }
+    if !removed {
+        return None;
     }
     Some(without)
 }
