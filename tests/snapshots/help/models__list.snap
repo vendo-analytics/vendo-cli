@@ -6,7 +6,7 @@ List all data models
 Usage: vendo models list [OPTIONS]
 
 Options:
-      --type <type>     Filter by data type
+      --type <type>     Filter by model type (sql, bqml, grouping, …)
       --valid           Only show valid models
       --invalid         Only show invalid models
       --limit <n>       Number of results [default: 20]

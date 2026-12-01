@@ -63,11 +63,13 @@ enum Ask {
     /// of that type's entries as `vendo dictionary list --type <type>` lists them (Q11's default, open
     /// for Yalcin); its subject ID.
     DictionaryEntry,
-    /// A one-line question; what is typed. A file's path (`--config-file`, `--definition`) goes in as
-    /// typed, relative to the current directory; no shell reads it, so a `~` stays as it is (Q8's
-    /// default, open for Yalcin). A date (`rules preview --from`, `--to`) is not checked: the API
-    /// decides, as when typed (Q12's default, open for Yalcin).
+    /// A one-line question; what is typed. A date (`rules preview --from`, `--to`) is not checked: the
+    /// API decides, as when typed (Q12's default, open for Yalcin).
     Text,
+    /// A file's path (`--config-file`, `--definition`) as a one-line question: relative to the current
+    /// directory, with a leading `~/` (or `~` alone) read as HOME, as a shell would have expanded it
+    /// (decision sheet #65, VE-4126). The answered line shows it as typed.
+    Path,
 }
 
 /// The lists a value is chosen from by its ID: the account's, and the methodologies (the system's
@@ -106,6 +108,17 @@ impl Listed {
             }
         };
         listed_rows("id", |offset| short_ids::list_page(client, listing, None, offset)).await
+    }
+
+    /// The command that creates one, for the line an empty list ends with ([`nothing_to_choose`]).
+    fn create(self) -> Option<&'static str> {
+        match self {
+            Listed::Apps => Some("vendo apps create"),
+            Listed::Sources => Some("vendo sources create"),
+            Listed::Destinations => Some("vendo destinations create"),
+            Listed::Metrics => Some("vendo metrics create"),
+            Listed::Jobs | Listed::Models | Listed::Methodologies => None,
+        }
     }
 
     /// What the list command calls them, in its spinner (`Fetching sources...`) and in
@@ -159,7 +172,7 @@ impl Listed {
     }
 
     /// What the answered line names a chosen row by after its short ID, as its table names it:
-    /// `(Menu Shop)`, `(Demo Shop → Demo Warehouse)`; nothing for a job, which has no name. A
+    /// `(Menu Shop)`, `(Demo Shop → Demo Warehouse)`; a job, which has no name, by its type and platform. A
     /// selectable list's answered line names an item by it too (VE-3894, `crate::browse`).
     pub(crate) fn name(self, row: &Value) -> String {
         let text = |key: &str| Job(row).text(key).unwrap_or_default();
@@ -170,10 +183,47 @@ impl Listed {
                 let named = ["sourceAppName", "destinationAppName"].iter().any(|key| !text(key).is_empty());
                 if named { apps_of(row) } else { String::new() }
             }
-            Listed::Jobs => String::new(),
+            // A job has no name: its type and platform (`export, bigquery`; decision sheet #69, VE-4126).
+            Listed::Jobs => ["jobType", "connectorType"]
+                .iter()
+                .filter_map(|key| Job(row).text(key).filter(|text| !text.is_empty()))
+                .collect::<Vec<_>>()
+                .join(", "),
             Listed::Models | Listed::Metrics | Listed::Methodologies => name_of(row),
         }
     }
+}
+
+/// The widest a row's name may be in a pick list (decision sheet #74, VE-4126): a longer one ends in `…`,
+/// so a row stays on one line of 80 columns. The answered line still names the item whole.
+const NAME_COLUMNS: usize = 32;
+
+/// `cells` with its name, the second cell, cut to `NAME_COLUMNS` as the terminal counts them.
+fn fitted_name(mut cells: Vec<String>) -> Vec<String> {
+    if let Some(name) = cells.get_mut(1) {
+        *name = shortened(name, NAME_COLUMNS);
+    }
+    cells
+}
+
+/// `text` cut to at most `columns` display columns, ending in `…` when cut.
+fn shortened(text: &str, columns: usize) -> String {
+    use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+    if text.width() <= columns {
+        return text.to_string();
+    }
+    let mut kept = String::new();
+    let mut used = 0;
+    for ch in text.chars() {
+        let width = ch.width().unwrap_or(0);
+        if used + width + 1 > columns {
+            break;
+        }
+        kept.push(ch);
+        used += width;
+    }
+    kept.push('…');
+    kept
 }
 
 /// A destination's two apps as `destinations get` titles them: `Demo Shop → Demo Warehouse`, `—`
@@ -183,25 +233,11 @@ fn apps_of(row: &Value) -> String {
     format!("{} → {}", name("sourceAppName"), name("destinationAppName"))
 }
 
-/// The data types `destinations create --data-type` lists: every value the API takes, in its order
-/// (vendo-web-v2 `apps/web/lib/vendo/data-model.ts`, `DataTypeSchema`: the legacy `DATA_TYPES`,
-/// marked deprecated, then `DATA_MODEL_ENTITIES` and `DESTINATION_OUTPUT_TYPES`, `ad_data` once).
-/// All 13 is Q7's default, open for Yalcin; the API still decides.
-const DATA_TYPES: [&str; 13] = [
-    "events",
-    "user_properties",
-    "group_properties",
-    "ad_data",
-    "revenue",
-    "contacts",
-    "email_messages",
-    "custom",
-    "event",
-    "user",
-    "group",
-    "audiences",
-    "conversions",
-];
+/// The data types `destinations create --data-type` lists: the current ones vendo-web-v2's
+/// `DataTypeSchema` (`apps/web/lib/vendo/data-model.ts`) takes, `DATA_MODEL_ENTITIES` then
+/// `DESTINATION_OUTPUT_TYPES` with `ad_data` once, leaving out the deprecated legacy `DATA_TYPES`
+/// (decision sheet #64, VE-4126). A legacy one typed still goes to the API, which decides.
+const DATA_TYPES: [&str; 6] = ["event", "ad_data", "user", "group", "audiences", "conversions"];
 
 /// Every required value a command asks for: the command as the tree names it, the value's clap ID,
 /// and how it is asked for. A value not here keeps the usage error.
@@ -230,7 +266,7 @@ const VALUES: [(&str, &str, Ask); 41] = [
     ("destinations update", "id", Ask::Listed(Listed::Destinations)),
     ("destinations create", "dest_app", Ask::Listed(Listed::Apps)),
     ("destinations create", "data_type", Ask::DataType),
-    ("destinations create", "config_file", Ask::Text),
+    ("destinations create", "config_file", Ask::Path),
     ("jobs get", "job_id", Ask::Listed(Listed::Jobs)),
     ("jobs cancel", "job_id", Ask::Listed(Listed::Jobs)),
     ("models get", "id", Ask::Listed(Listed::Models)),
@@ -239,7 +275,7 @@ const VALUES: [(&str, &str, Ask); 41] = [
     ("metrics activate", "id", Ask::Listed(Listed::Metrics)),
     ("metrics delete", "id", Ask::Listed(Listed::Metrics)),
     ("metrics create", "name", Ask::Text),
-    ("metrics create", "definition", Ask::Text),
+    ("metrics create", "definition", Ask::Path),
     ("catalog get", "app_type", Ask::Platform),
     // Hidden (VE-3827); asked for as `catalog get` asks (Q10's default, open for Yalcin).
     ("catalog credential-schema", "app_type", Ask::Platform),
@@ -268,19 +304,30 @@ pub async fn missing_values(
     typed: &[OsString],
     err: &clap::Error,
     json: bool,
+    from_menu: bool,
 ) -> Option<Vec<OsString>> {
     if err.kind() != clap::error::ErrorKind::MissingRequiredArgument || !output::can_show_menu() {
         return None;
     }
-    let LeftOut { path, args: left_out, given, profile, debug } = left_out(root, typed)?;
+    let LeftOut { command: run, path, args: left_out, given, profile, debug } = left_out(root, typed)?;
     let command = path[1..].join(" ");
     let wanted: Vec<(&clap::Arg, Ask)> = left_out
         .into_iter()
         .map(|arg| Some((arg, asked_by(&command, arg.get_id().as_str())?)))
         .collect::<Option<_>>()?;
+    if let Some(nothing) = nothing_to_update(&command, run, &given) {
+        fail(&anyhow::anyhow!(nothing), json);
+    }
     let ctx = Ctx::new(profile, debug);
     let client = ready(&ctx, &command).unwrap_or_else(|err| fail(&err, json));
+    if from_menu {
+        // The group menu's answered line (`? vendo apps get`) gives way to the first list or
+        // question, which shows the same title (decision sheet #72, VE-4126).
+        output::take_back_answer();
+    }
     let mut answers = Vec::new();
+    // Values filled in beside an answer: `apps create`'s role for a platform that can't be a source.
+    let mut extra: Vec<(&clap::Arg, String)> = Vec::new();
     // The rows chosen from a list so far, by the value's clap ID: the app whose type goes with it.
     let mut chosen: Vec<(&str, Value)> = Vec::new();
     for (arg, ask) in wanted {
@@ -289,37 +336,172 @@ pub async fn missing_values(
             Some(long) => format!("{} --{long}", path.join(" ")),
             None => path.join(" "),
         };
+        // A question for a value with no flag says what to type, as a placeholder the answer
+        // replaces (decision sheet #73, VE-4126): `search text` after `? vendo dictionary search`.
+        let placeholder = arg.get_long().is_none().then(|| text_label(arg));
         let answer = match ask {
             Ask::Listed(listed) => {
-                let row = choose_listed(&client, listed, &title, json).await?;
+                let only = narrowed(&command, arg.get_id().as_str());
+                let row = choose_listed(&client, listed, only, &title, json).await?;
                 let id = Job(&row).id();
                 chosen.push((arg.get_id().as_str(), row));
                 Some(id)
             }
-            Ask::Platform => choose_platform(&client, &title, json).await,
+            // `catalog get` describes any platform, those on request too; `apps create` connects
+            // only the ready ones (decision sheet #67, VE-4126).
+            Ask::Platform => {
+                let platform = choose_platform(&client, &title, command.starts_with("catalog "), json).await?;
+                if command == "apps create"
+                    && let Some(role) = own_role(&platform, &given)
+                {
+                    let arg = run.get_arguments().find(|arg| arg.get_id() == "role")?;
+                    let title = format!("{} --role", path.join(" "));
+                    output::show_answered(&title, &format!("{role} · the platform can't be a source"));
+                    extra.push((arg, role));
+                }
+                Some(Job(&platform).text("appType").unwrap_or_default())
+            }
             Ask::TypeOfApp(app) => {
                 let app = match chosen.iter().find(|(id, _)| *id == app) {
                     Some((_, row)) => row.clone(),
                     None => typed_app(&client, given.try_get_one::<String>(app).ok().flatten()?, json).await,
                 };
-                let types: Vec<String> = Job(&app).text("appType").filter(|t| !t.is_empty()).into_iter().collect();
-                let at = choose(&title, "sync types", &types, None, |t| vec![t.clone()], String::clone)?;
-                Some(types[at].clone())
+                // The one type the API takes, filled in and said (decision sheet #63, VE-4126); an
+                // app with none is the empty list's error.
+                match Job(&app).text("appType").filter(|t| !t.is_empty()) {
+                    Some(app_type) => {
+                        output::show_answered(&title, &format!("{app_type} · the app's type"));
+                        Some(app_type)
+                    }
+                    None => nothing_to_choose("sync types", None, json),
+                }
             }
             Ask::DataType => {
                 let at = choose(&title, "data types", &DATA_TYPES, None, |t| vec![t.to_string()], |t| t.to_string())?;
                 Some(DATA_TYPES[at].to_string())
             }
             Ask::DictionaryEntry => choose_dictionary_entry(&client, &title, json).await,
-            Ask::Text => output::ask_text(&title),
+            Ask::Text => output::ask_text(&title, placeholder.as_deref()),
+            Ask::Path => output::ask_text(&title, placeholder.as_deref()).map(|path| expand_home(&path, &ctx.home)),
         };
         answers.push((arg, answer?));
+        answers.append(&mut extra);
     }
-    Some(with_values(args, &answers))
+    let filled = with_values(args, &answers);
+    // The command the answers make, dimmed, so the flags can be typed next time (decision sheet #53,
+    // VE-4126): `vendo apps create --type=google_ads --name=Ads`.
+    eprintln!("{}", output::dim_err(&typed_line(&filled)));
+    Some(filled)
+}
+
+/// `args` as a shell line after `vendo`, each word that a shell would split or expand quoted:
+/// `vendo apps create --type=google_ads '--name=Ads Prod'`.
+fn typed_line(args: &[OsString]) -> String {
+    let quoted = |word: &OsString| {
+        let word = word.to_string_lossy();
+        let plain = !word.is_empty()
+            && word.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c) || !c.is_ascii());
+        if plain { word.into_owned() } else { format!("'{}'", word.replace('\'', "'\\''")) }
+    };
+    std::iter::once("vendo".to_string()).chain(args.iter().skip(1).map(quoted)).collect::<Vec<_>>().join(" ")
+}
+
+/// What a question for a value with no flag asks for: `search text` for `dictionary search`'s query,
+/// else the value's name in its help (`<query>` read as `query`).
+fn text_label(arg: &clap::Arg) -> String {
+    match arg.get_id().as_str() {
+        "query" => "search text".into(),
+        id => arg.get_value_names().and_then(|names| names.first()).map_or(id.into(), |name| name.to_string()),
+    }
+}
+
+/// For a required option typed with no value after it (`vendo apps create --type`, clap's "a value is
+/// required" error), where the lists and questions open: `args` without that word, so that
+/// [`crate::cli::parse`] parses them again and asks for the value as when the option is left out
+/// (decision sheet #61, VE-4126). Only when that parse then misses a required value: an optional
+/// option typed bare (`models list --type`) keeps clap's error.
+pub fn without_bare_option(root: &clap::Command, args: &[OsString], err: &clap::Error) -> Option<Vec<OsString>> {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+    if err.kind() != ErrorKind::InvalidValue || !output::can_show_menu() {
+        return None;
+    }
+    let empty = matches!(err.get(ContextKind::InvalidValue), Some(ContextValue::String(value)) if value.is_empty());
+    let Some(ContextValue::String(option)) = err.get(ContextKind::InvalidArg) else { return None };
+    let long = option.split_whitespace().next().filter(|word| word.starts_with("--"))?;
+    if !empty {
+        return None;
+    }
+    let at = args.iter().rposition(|arg| arg == long || arg == &OsString::from(format!("{long}=")))?;
+    let mut without = args.to_vec();
+    without.remove(at);
+    let typed = crate::cli::rewrite_hidden_paths(root, without.clone());
+    // Only when the value missing then is this option's: an optional one typed bare
+    // (`metrics create --name ROAS --format`) keeps clap's error, though another value is missing.
+    let names_it = |missing: &str| missing == long || missing.starts_with(&format!("{long} "));
+    match root.clone().try_get_matches_from(typed) {
+        Err(err) if err.kind() == ErrorKind::MissingRequiredArgument => match err.get(ContextKind::InvalidArg) {
+            Some(ContextValue::Strings(missing)) if missing.iter().any(|missing| names_it(missing)) => Some(without),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// `args` without a required option typed with an empty value (`--name ""`, `--name=`), which clap
+/// takes, so that its value is asked for as when left out (decision sheet #61, VE-4126). `None`
+/// when there is none, or where nothing can be asked ([`output::can_show_menu`]).
+pub fn without_empty_option(root: &clap::Command, args: &[OsString], typed: &[OsString]) -> Option<Vec<OsString>> {
+    use clap::parser::ValueSource;
+    if !output::can_show_menu() {
+        return None;
+    }
+    let matches = root.clone().ignore_errors(true).try_get_matches_from(typed).ok()?;
+    let (mut command, mut matched) = (root, &matches);
+    while let Some((name, sub)) = matched.subcommand() {
+        command = command.find_subcommand(name)?;
+        matched = sub;
+    }
+    let empty = command.get_arguments().find(|arg| {
+        arg.is_required_set()
+            && arg.get_long().is_some()
+            && matched.value_source(arg.get_id().as_str()) == Some(ValueSource::CommandLine)
+            && matched
+                .try_get_raw(arg.get_id().as_str())
+                .ok()
+                .flatten()
+                .is_some_and(|mut values| values.all(|value| value.is_empty()))
+    })?;
+    let long = format!("--{}", empty.get_long()?);
+    let with_value = format!("{long}=");
+    // `args_override_self`: the last occurrence wins, and it is empty, so every earlier one goes too, or an
+    // overridden `--name=Old` would come back once the empty one is removed.
+    let mut without = Vec::with_capacity(args.len());
+    let (mut removed, mut words) = (false, args.iter());
+    while let Some(arg) = words.next() {
+        if arg == "--" {
+            without.push(arg.clone());
+            without.extend(words.cloned());
+            break;
+        }
+        if arg.to_str().is_some_and(|text| text.starts_with(&with_value)) {
+            removed = true;
+        } else if arg == OsString::from(&long).as_os_str() {
+            words.next();
+            removed = true;
+        } else {
+            without.push(arg.clone());
+        }
+    }
+    if !removed {
+        return None;
+    }
+    Some(without)
 }
 
 /// What the words leave out of the command they run.
 struct LeftOut<'a> {
+    /// The command the words run.
+    command: &'a clap::Command,
     /// The command as the tree names it: `["vendo", "destinations", "get"]` for `vendo int get`.
     path: Vec<&'a str>,
     /// The required values not given, in clap's order.
@@ -348,7 +530,33 @@ fn left_out<'a>(root: &'a clap::Command, typed: &[OsString]) -> Option<LeftOut<'
         .filter(|arg| arg.is_required_set() && !matched.contains_id(arg.get_id().as_str()))
         .collect();
     let given = matched.clone();
-    (!args.is_empty()).then_some(LeftOut { path, args, given, profile, debug })
+    (!args.is_empty()).then_some(LeftOut { command, path, args, given, profile, debug })
+}
+
+/// The error an `update` given no change ends with, said before anything is asked (decision sheet
+/// #58, VE-4126): which item to update matters only with a change to make. A change is any value
+/// typed on the command line but the ones that only shape the output or the run (`--json`,
+/// `--output`, `--dry-run`, `--profile`, `--debug`), an empty one not counted, as the command skips
+/// it. The words are the command's own: `No updates provided` for metrics.
+fn nothing_to_update(command: &str, run: &clap::Command, given: &clap::ArgMatches) -> Option<&'static str> {
+    use clap::parser::ValueSource;
+    if !command.ends_with(" update") {
+        return None;
+    }
+    const NO_CHANGE: [&str; 5] = ["json", "output", "dry_run", "profile", "debug"];
+    let changed = run.get_arguments().map(clap::Arg::get_id).any(|id| {
+        !NO_CHANGE.contains(&id.as_str())
+            && given.value_source(id.as_str()) == Some(ValueSource::CommandLine)
+            && match given.try_get_raw(id.as_str()) {
+                Ok(Some(mut values)) => values.any(|value| !value.is_empty()),
+                _ => false,
+            }
+    });
+    match (changed, command) {
+        (true, _) => None,
+        (false, "metrics update") => Some("No updates provided"),
+        (false, _) => Some("Nothing to update — pass at least one flag."),
+    }
 }
 
 /// The client the lists and the command need, checked before anything is asked: the API key (the
@@ -386,14 +594,92 @@ fn fail(err: &anyhow::Error, json: bool) -> ! {
 
 /// A row of the account's, chosen from the list behind the spinner its list command shows
 /// (`Fetching sources...`): answered as its short ID and name.
-async fn choose_listed(client: &Client, listed: Listed, title: &str, json: bool) -> Option<Value> {
+async fn choose_listed(client: &Client, listed: Listed, only: Option<Only>, title: &str, json: bool) -> Option<Value> {
     let fetching = format!("Fetching {}...", listed.plural());
-    let (rows, cut) =
-        output::run_action(&fetching, listed.rows(client)).await.unwrap_or_else(|err| fail(&err.into(), json));
+    let (mut rows, cut) =
+        output::run_loading(&fetching, listed.rows(client)).await.unwrap_or_else(|err| fail(&err.into(), json));
+    if rows.is_empty() {
+        nothing_to_choose(listed.plural(), listed.create(), json);
+    }
+    if let Some(only) = only {
+        rows.retain(|row| (only.fits)(row));
+        if rows.is_empty() {
+            fail(&anyhow::anyhow!(only.what), json);
+        }
+    }
     let answer = |row: &Value| named(short_id(&Job(row).id()), &listed.name(row));
     let note = cut.then(|| shown_of("newest", short_ids::PAGE * short_ids::MAX_PAGES));
-    let chosen = choose(title, listed.plural(), &rows, note, |row| listed.cells(row), answer)?;
+    // Typing filters by the whole name, which the row may cut short (decision sheet #74).
+    let search = |row: &Value| listed.cells(row).join("  ");
+    let cells = |row: &Value| fitted_name(listed.cells(row));
+    let chosen = choose_searching(title, listed.plural(), &rows, note, cells, Some(search), answer)?;
     Some(rows[chosen].clone())
+}
+
+/// The job `vendo jobs tail` typed with no target follows (decision sheet #70, VE-4126): one of the
+/// queued, pending or running jobs, chosen from a list titled `vendo jobs tail` where the group menu
+/// opens. `None` elsewhere, and the target error stays; none running is `No running jobs to tail.`, exit 1.
+pub async fn choose_running_job(client: &Client) -> Option<String> {
+    if !output::can_show_menu() {
+        return None;
+    }
+    let only = Only {
+        what: "No running jobs to tail.",
+        fits: |row| matches!(Job(row).text("status").unwrap_or_default().as_str(), "queued" | "pending" | "running"),
+    };
+    let row = choose_listed(client, Listed::Jobs, Some(only), "vendo jobs tail", false).await?;
+    Some(Job(&row).id())
+}
+
+/// The rows a list for a missing value keeps, where the command refuses the others (decision sheet
+/// #54, VE-4126): `what` says so when none is left (`No active apps that can be sources.`), exit 1.
+#[derive(Clone, Copy)]
+struct Only {
+    what: &'static str,
+    fits: fn(&Value) -> bool,
+}
+
+/// The rows a value of `command` (as the tree names it after `vendo`) can be, by the value's clap ID:
+/// `sources create --app` an active app that can be a source, `destinations create --dest-app` one
+/// that can be a destination, `pause` an active item, `resume` a paused one, `jobs cancel` a queued,
+/// pending or running job (what vendo-web-v2's `jobs/cancel.ts` cancels), `metrics activate` a draft.
+/// `None`: every row, as the list command lists them.
+fn narrowed(command: &str, value: &str) -> Option<Only> {
+    fn text(row: &Value, key: &str) -> String {
+        Job(row).text(key).unwrap_or_default()
+    }
+    fn active(row: &Value) -> bool {
+        text(row, "state") == "active"
+    }
+    let only = |what, fits| Some(Only { what, fits });
+    match (command, value) {
+        ("sources create", "app") => {
+            only("No active apps that can be sources.", |row| active(row) && role_label(row).contains("source"))
+        }
+        ("destinations create", "dest_app") => only("No active apps that can be destinations.", |row| {
+            active(row) && role_label(row).contains("destination")
+        }),
+        (command, "id") if command.ends_with(" pause") => only("Nothing active to pause.", active),
+        (command, "id") if command.ends_with(" resume") => {
+            only("Nothing paused to resume.", |row| text(row, "state") == "inactive")
+        }
+        ("jobs cancel", "job_id") => only("No queued or running jobs to cancel.", |row| {
+            matches!(text(row, "status").as_str(), "queued" | "pending" | "running")
+        }),
+        ("metrics activate", "id") => only("No draft metrics to activate.", |row| text(row, "status") == "draft"),
+        _ => None,
+    }
+}
+
+/// Ends the CLI when a list for a missing value has nothing in it (decision sheet #55, VE-4126):
+/// `No apps yet. Create one with `vendo apps create`.` where a command creates one, else
+/// `No jobs to choose from.`, exit 1 with nothing run: the account has none, which no usage fixes.
+fn nothing_to_choose(plural: &str, create: Option<&str>, json: bool) -> ! {
+    let message = match create {
+        Some(create) => format!("No {plural} yet. Create one with `{create}`."),
+        None => format!("No {plural} to choose from."),
+    };
+    fail(&anyhow::anyhow!(message), json)
 }
 
 /// How the answered line names a chosen row: its ID, then its name in brackets when it has one.
@@ -412,29 +698,42 @@ fn shown_of(which: &str, count: usize) -> String {
 /// one of that type's entries as `vendo dictionary list --type <type>` lists them, behind its spinner
 /// (`Fetching dictionary...`), in the route's order, up to the pages of a short-ID lookup (with more,
 /// the hint says the first are shown), each as its name (the table's dash for none) and subject ID.
-/// Answered as the subject ID, whole, then the name: the dictionary's IDs are no short IDs.
+/// Answered as the subject ID, whole, then the name: the dictionary's IDs are no short IDs. A subject
+/// type with no entries says so and opens the subject types again (decision sheet #68, VE-4126).
 async fn choose_dictionary_entry(client: &Client, title: &str, json: bool) -> Option<String> {
     let as_text = |subject_type: &&str| subject_type.to_string();
     let types_title = format!("{title} · subject type");
-    let at = choose(&types_title, "subject types", &SUBJECT_TYPES, None, |t| vec![as_text(t)], as_text)?;
-    let subject_type = SUBJECT_TYPES[at];
-    let page = |offset: usize| async move {
-        let res = dictionary::list(client, subject_type.into(), None, short_ids::PAGE.to_string(), offset.to_string())
-            .await?;
-        let rows = payload(&res).as_array().cloned().unwrap_or_default();
-        let more = res.pointer("/meta/pagination/hasMore").and_then(Value::as_bool).unwrap_or(false);
-        Ok((rows, more))
-    };
-    let (entries, cut) = output::run_action("Fetching dictionary...", listed_rows("subjectId", page))
-        .await
-        .unwrap_or_else(|err| fail(&err.into(), json));
-    let text = |entry: &Value, key: &str| Job(entry).text(key).filter(|text| !text.is_empty());
-    let subject_id = |entry: &Value| text(entry, "subjectId").unwrap_or_default();
-    let cells = |entry: &Value| vec![text(entry, "displayName").unwrap_or_else(|| "—".into()), subject_id(entry)];
-    let answer = |entry: &Value| named(subject_id(entry), &text(entry, "displayName").unwrap_or_default());
-    let note = cut.then(|| shown_of("first", short_ids::PAGE * short_ids::MAX_PAGES));
-    let chosen = choose(title, &format!("{subject_type} entries"), &entries, note, cells, answer)?;
-    Some(subject_id(&entries[chosen]))
+    let mut cursor = 0;
+    loop {
+        let rows: Vec<ValueRow> =
+            SUBJECT_TYPES.iter().map(|t| ValueRow { shown: as_text(t), answer: as_text(t), search: None }).collect();
+        let at = output::choose_value(&types_title, &rows, None, cursor)?;
+        let subject_type = SUBJECT_TYPES[at];
+        let page = |offset: usize| async move {
+            let res =
+                dictionary::list(client, subject_type.into(), None, short_ids::PAGE.to_string(), offset.to_string())
+                    .await?;
+            let rows = payload(&res).as_array().cloned().unwrap_or_default();
+            let more = res.pointer("/meta/pagination/hasMore").and_then(Value::as_bool).unwrap_or(false);
+            Ok((rows, more))
+        };
+        let (entries, cut) = output::run_loading("Fetching dictionary...", listed_rows("subjectId", page))
+            .await
+            .unwrap_or_else(|err| fail(&err.into(), json));
+        if entries.is_empty() {
+            // Back to the subject types, on the one just tried (decision sheet #68, VE-4126).
+            eprintln!("No {subject_type} entries yet. Choose another subject type.");
+            cursor = at;
+            continue;
+        }
+        let text = |entry: &Value, key: &str| Job(entry).text(key).filter(|text| !text.is_empty());
+        let subject_id = |entry: &Value| text(entry, "subjectId").unwrap_or_default();
+        let cells = |entry: &Value| vec![text(entry, "displayName").unwrap_or_else(|| "—".into()), subject_id(entry)];
+        let answer = |entry: &Value| named(subject_id(entry), &text(entry, "displayName").unwrap_or_default());
+        let note = cut.then(|| shown_of("first", short_ids::PAGE * short_ids::MAX_PAGES));
+        let chosen = choose(title, &format!("{subject_type} entries"), &entries, note, cells, answer)?;
+        return Some(subject_id(&entries[chosen]));
+    }
 }
 
 /// The app a typed `--app` names (a full ID, or a short one looked up as the command looks it up,
@@ -446,13 +745,13 @@ async fn typed_app(client: &Client, typed: &str, json: bool) -> Value {
         let res = client.get(&format!("/apps/{id}"), &[]).await?;
         anyhow::Ok(payload(&res).clone())
     };
-    output::run_action("Fetching app...", read).await.unwrap_or_else(|err| fail(&err, json))
+    output::run_loading("Fetching app...", read).await.unwrap_or_else(|err| fail(&err, json))
 }
 
-/// A platform ready to connect, chosen from the list `vendo catalog list` shows by default: its app
-/// type.
-async fn choose_platform(client: &Client, title: &str, json: bool) -> Option<String> {
-    let platforms = output::run_action("Fetching catalog...", platforms(client))
+/// A platform, chosen from the list `vendo catalog list` shows by default (with `all`, the one
+/// `--all` shows): its app type.
+async fn choose_platform(client: &Client, title: &str, all: bool, json: bool) -> Option<Value> {
+    let platforms = output::run_loading("Fetching catalog...", platforms(client, all))
         .await
         .unwrap_or_else(|err| fail(&err.into(), json));
     let app_type = |platform: &Value| Job(platform).text("appType").unwrap_or_default();
@@ -460,8 +759,25 @@ async fn choose_platform(client: &Client, title: &str, json: bool) -> Option<Str
         let text = |key: &str| Job(platform).text(key).unwrap_or_default();
         vec![text("displayName"), app_type(platform), text("category"), catalog::roles(platform)]
     };
+    if platforms.is_empty() {
+        nothing_to_choose("platforms", None, json);
+    }
     let chosen = choose(title, "platforms", &platforms, None, cells, app_type)?;
-    Some(app_type(&platforms[chosen]))
+    Some(platforms[chosen].clone())
+}
+
+/// The role `apps create` takes for `platform` when its `--role` would fail (decision sheet #66,
+/// VE-4126): the platform's own roles (`destination`) when it supports some and source is not one of
+/// them, and neither `--role` nor `--permissions` was typed (`--role` defaults to source). `None`
+/// leaves the command as typed.
+fn own_role(platform: &Value, given: &clap::ArgMatches) -> Option<String> {
+    use clap::parser::ValueSource;
+    let typed = |id: &str| given.value_source(id) == Some(ValueSource::CommandLine);
+    if typed("role") || typed("permissions") {
+        return None;
+    }
+    let roles: Vec<&str> = platform.get("supportedRoles")?.as_array()?.iter().filter_map(Value::as_str).collect();
+    (!roles.is_empty() && !roles.contains(&"source")).then(|| roles.join(","))
 }
 
 /// The profile `--profile` typed with no name stands for (VE-3892): one of the saved profiles, chosen
@@ -511,13 +827,34 @@ fn choose<T>(
     cells: impl Fn(&T) -> Vec<String>,
     answer: impl Fn(&T) -> String,
 ) -> Option<usize> {
+    choose_searching(title, plural, items, cut, cells, None::<fn(&T) -> String>, answer)
+}
+
+/// [`choose`] with `search`, the text typing filters each item by when its row shows less than it
+/// holds (a name cut to `…`, [`fitted_name`]).
+fn choose_searching<T>(
+    title: &str,
+    plural: &str,
+    items: &[T],
+    cut: Option<String>,
+    cells: impl Fn(&T) -> Vec<String>,
+    search: Option<impl Fn(&T) -> String>,
+    answer: impl Fn(&T) -> String,
+) -> Option<usize> {
     if items.is_empty() {
         eprintln!("No {plural} to choose from.");
         return None;
     }
     let shown = padded(items.iter().map(cells).collect());
-    let rows: Vec<ValueRow> =
-        shown.into_iter().zip(items).map(|(shown, item)| ValueRow { shown, answer: answer(item) }).collect();
+    let rows: Vec<ValueRow> = shown
+        .into_iter()
+        .zip(items)
+        .map(|(shown, item)| ValueRow {
+            shown,
+            answer: answer(item),
+            search: search.as_ref().map(|search| search(item)),
+        })
+        .collect();
     output::choose_value(title, &rows, cut.as_deref(), 0)
 }
 
@@ -574,10 +911,21 @@ where
 }
 
 /// The platforms ready to connect: `GET /catalog` with no query, which leaves out the ones on
-/// request, as `vendo catalog list` asks for them; one response, sorted by name.
-async fn platforms(client: &Client) -> Result<Vec<Value>, ApiError> {
-    let res = client.get("/catalog", &[]).await?;
+/// request, as `vendo catalog list` asks for them; with `all`, every platform, as
+/// `vendo catalog list --all` asks (`include_request_access=true`). One response, sorted by name.
+async fn platforms(client: &Client, all: bool) -> Result<Vec<Value>, ApiError> {
+    let query = [("include_request_access", all.then(|| "true".to_string()))];
+    let res = client.get("/catalog", &query).await?;
     Ok(payload(&res).as_array().cloned().unwrap_or_default())
+}
+
+/// `path` with a leading `~` (alone or before `/`) as `home`, as a shell expands it; any other path,
+/// `~user/…` too, as typed.
+fn expand_home(path: &str, home: &std::path::Path) -> String {
+    match path.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("{}{rest}", home.display()),
+        _ => path.to_string(),
+    }
 }
 
 /// `args` with each answered value where it would have been typed: an option as one word,
@@ -622,6 +970,24 @@ mod tests {
                 let required = sub.get_arguments().filter(|arg| arg.is_required_set());
                 found.push((path.join(" "), required.map(|arg| arg.get_id().to_string()).collect()));
             }
+        }
+    }
+
+    #[test]
+    fn the_typed_line_quotes_what_a_shell_would_split() {
+        let line = typed_line(&os(&["/usr/local/bin/vendo", "apps", "create", "--type=shopify", "--name=Menu Shop"]));
+        assert_eq!(line, "vendo apps create --type=shopify '--name=Menu Shop'");
+        assert_eq!(typed_line(&os(&["vendo", "dictionary", "search", "it's"])), "vendo dictionary search 'it'\\''s'");
+        assert_eq!(typed_line(&os(&["vendo", "dictionary", "get", "東京"])), "vendo dictionary get 東京");
+    }
+
+    #[test]
+    fn a_leading_tilde_is_home() {
+        let home = std::path::Path::new("/home/ana");
+        assert_eq!(expand_home("~/tasks.json", home), "/home/ana/tasks.json");
+        assert_eq!(expand_home("~", home), "/home/ana");
+        for typed in ["tasks.json", "./~/tasks.json", "~ana/tasks.json", "/tmp/~"] {
+            assert_eq!(expand_home(typed, home), typed);
         }
     }
 
@@ -701,11 +1067,11 @@ mod tests {
     }
 
     #[test]
-    fn the_data_types_are_the_13_the_api_takes_each_once() {
+    fn the_data_types_are_the_6_current_ones_each_once() {
         let mut distinct = DATA_TYPES.to_vec();
         distinct.sort_unstable();
         distinct.dedup();
-        assert_eq!(distinct.len(), 13);
+        assert_eq!(distinct.len(), 6);
     }
 
     /// [`LeftOut`] as plain values: the path, the values' IDs, `--profile` and `--debug`.
@@ -833,12 +1199,13 @@ mod tests {
             "id": id, "jobType": "import", "connectorType": "shopify", "status": "running", "startedAt": ago.to_string(),
         });
         assert_eq!(Listed::Jobs.cells(&job), ["5e6f7a8b...", "import", "shopify", "running", "2h ago"]);
-        assert_eq!(Listed::Jobs.name(&job), "");
+        assert_eq!(Listed::Jobs.name(&job), "import, shopify");
         let queued = json!({ "id": id, "jobType": "export", "status": "queued", "startedAt": null, "createdAt": ago.to_string() });
         assert_eq!(Listed::Jobs.cells(&queued), ["5e6f7a8b...", "export", "—", "queued", "2h ago"]);
         // No platform, no time, or an empty one, as the table: its dash, plain.
         let bare = json!({ "id": id, "jobType": "export", "connectorType": null, "status": "queued", "startedAt": "", "createdAt": ago.to_string() });
         assert_eq!(Listed::Jobs.cells(&bare), ["5e6f7a8b...", "export", "—", "queued", "—"]);
+
         let model = json!({ "id": id, "name": "orders_clean", "modelType": "sql", "isValid": true });
         assert_eq!(Listed::Models.cells(&model), ["5e6f7a8b...", "orders_clean", "sql", "yes"]);
         assert_eq!(Listed::Models.name(&model), "orders_clean");
@@ -895,5 +1262,15 @@ mod tests {
                 "大阪            meta_ads  inactive",
             ]
         );
+    }
+
+    #[test]
+    fn a_long_name_ends_in_an_ellipsis() {
+        assert_eq!(shortened("Menu Shop", 32), "Menu Shop");
+        let long = "a".repeat(40);
+        assert_eq!(shortened(&long, 32), format!("{}…", "a".repeat(31)));
+        assert_eq!(shortened("東京東京東京", 6), "東京…");
+        let cells = fitted_name(vec!["id".into(), "b".repeat(33)]);
+        assert_eq!(cells[1].chars().count(), 32);
     }
 }

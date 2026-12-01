@@ -19,6 +19,10 @@ default = ["menu"]
 # without one. Each release checks that it adds under 150 KB (150,000 bytes; Yalcin, 2026-10-06):
 # scripts/menu-size.sh builds both and compares, and release.yml runs it for each target.
 menu = ["dep:crossterm", "dep:inquire", "dep:unicode-width"]
+# Tests only, never a release: a macOS build follows Linux's rules for bash's startup files, so a
+# Mac can refresh the `_linux` completion snapshots that CI checks (VE-3830, decision sheet #48):
+# `INSTA_UPDATE=always cargo test --locked --test cli --features linux-rules`.
+linux-rules = []
 
 [dependencies]
 anyhow = "1.0.104"

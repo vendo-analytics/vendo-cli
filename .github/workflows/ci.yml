@@ -40,6 +40,12 @@ jobs:
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: cargo clippy --all-targets --locked -- -D warnings
 
+      # The release's size check builds the CLI without the menu (scripts/menu-size.sh), so a break
+      # there would first show when a release fails (decision sheet #45, VE-4126).
+      - name: Clippy without the menu
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        run: cargo clippy --all-targets --locked --no-default-features -- -D warnings
+
       - name: Test
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: cargo test --locked

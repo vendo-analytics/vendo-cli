@@ -836,7 +836,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (list)
 _arguments "${_arguments_options[@]}" : \
-'--type=[Filter by data type]:type:_default' \
+'--type=[Filter by model type (sql, bqml, grouping, …)]:type:_default' \
 '--limit=[Number of results]:n:_default' \
 '--offset=[Pagination offset]:n:_default' \
 '--output=[Print a single field per row (e.g. id, name)]:field:_default' \

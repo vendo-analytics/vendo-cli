@@ -313,8 +313,8 @@ async fn run(ctx: &Ctx, command: Command) -> anyhow::Result<ExitCode> {
             MetricsCommand::Delete { id, yes, json } => metrics::delete(ctx, &id, yes, json).await.map(|_| ok),
         },
         Command::Models { command } => match command {
-            ModelsCommand::List { data_type, valid, invalid, limit, offset, json, output } => {
-                let args = models::ListArgs { data_type, valid, invalid, limit, offset, json, output };
+            ModelsCommand::List { model_type, valid, invalid, limit, offset, json, output } => {
+                let args = models::ListArgs { model_type, valid, invalid, limit, offset, json, output };
                 models::list(ctx, args).await.map(|_| ok)
             }
             ModelsCommand::Get { id, json } => models::get(ctx, &id, json).await.map(|_| ok),
