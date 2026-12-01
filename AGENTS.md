@@ -56,14 +56,11 @@ differs from it.
   `git diff tests/snapshots` and commit the snapshots with the change. Bare `vendo completions` for bash and
   for an unknown shell is recorded per system (VE-3830): `completions__bare_bash_macos`/`_linux` and
   `completions__bare_unknown_shell_macos`/`_linux`. The update command rewrites only this system's two, and CI,
-  which tests on Linux only, checks only the `_linux` ones. So after a change to what they show, on a Mac also force
-  the Linux rules and run the update command again:
-  `sed -i '' 's/cfg!(target_os = "macos")/cfg!(any())/' src/commands/completions.rs tests/cli.rs tests/cli/snapshots.rs`
-  (`cfg!(any())` is false; the three places are `Os::current`, `Session::record_per_system` and
-  `the_installer_adds_bash_completions_where_bash_reads_them`), then
-  `INSTA_UPDATE=always cargo test --locked --test cli`, then undo with the same `sed` the other way round
-  (`s/cfg!(any())/cfg!(target_os = "macos")/`), check that `grep -rnF 'cfg!(any())' src tests` finds nothing, and
-  review the `_linux` diff. Editing both systems' files by hand the same way also works.
+  which tests on Linux only, checks only the `_linux` ones. So after a change to what they show, on a Mac also run
+  the update command with the Linux rules, `INSTA_UPDATE=always cargo test --locked --test cli --features
+  linux-rules`, and review the `_linux` diff (decision sheet #48). The `linux-rules` feature, for tests only and never
+  in a release, makes a macOS build follow Linux's rules in the three places that tell the systems apart:
+  `Os::current`, `Session::record_per_system` and `the_installer_adds_bash_completions_where_bash_reads_them`.
 - Customer words follow vendo-web-v2's glossary (`apps/web/CONTEXT.md`; VE-3828, CLI 1.1): `vendo destinations`
   (hidden aliases `integrations`, `int`), "app" not "app connection", "platform" not "integration type". Flag names
   (`jobs … --integration <integrationId>`), API paths, JSON fields, `--json` output and code identifiers keep the
@@ -421,8 +418,8 @@ differs from it.
   platform (#67, replacing Q10); `dictionary get` returns to the subject types when one has none (#68); a job named
   by type and platform (`(export, bigquery)`; #69); `jobs tail` with no target offers the running jobs (#70,
   `ask::choose_running_job`); `dictionary search`'s question shows the placeholder "search text" (#73); a name
-  over 32 columns ends in `…` (#74, `ask::fitted_name`). Still open: the cut-off notes' wording (Q6), Q9, Q11, Q12,
-  Q14, and the Linux switch for the macOS completion snapshots (#48). Without a terminal, with
+  over 32 columns ends in `…` (#74, `ask::fitted_name`). Still open: the cut-off notes' wording (Q6), Q9, Q11, Q12
+  and Q14; the Linux switch for the macOS completion snapshots (#48) is the `linux-rules` feature (Snapshots). Without a terminal, with
   prompts off, on `TERM=dumb`, with stderr redirected or a write-only stdin, the usage error stays byte for byte and
   nothing is sent (`tests/snapshots/usage/`). Every required value of every command is asked for (41 values of 35
   commands, the hidden `catalog credential-schema` and the `integrations`/`int` aliases too); `ask.rs`'s coverage test

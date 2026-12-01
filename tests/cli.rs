@@ -3034,7 +3034,7 @@ fn the_installer_adds_bash_completions_where_bash_reads_them() {
             assert_eq!(read(file).unwrap().matches(MARKER).count(), 1, "{case}: {file} after a second run");
         }
         // `vendo completions` and doctor find them where the installer says they load from, on this system.
-        if (system == "Darwin") == cfg!(target_os = "macos") {
+        if (system == "Darwin") == cfg!(all(target_os = "macos", not(feature = "linux-rules"))) {
             let out = sandbox.command(&["completions"]).env("SHELL", "/bin/bash").output().unwrap();
             let detail = format!("Bash completions are installed in {loaded_from}.\n");
             assert!(text(&out.stderr).contains(&detail), "{case}: {}", text(&out.stderr));
