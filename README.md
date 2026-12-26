@@ -484,3 +484,9 @@ What changed in each release is in [CHANGELOG.md](./CHANGELOG.md).
 ## License
 
 MIT. See [LICENSE](./LICENSE).
+
+## More from Vendo
+
+- [Vendo Marketing Data Platform](https://vendodata.com)
+- [Vendo Open Source Hub](https://vendodata.com/open-source)
+- [CLI Documentation](https://docs.vendodata.com/cli)
