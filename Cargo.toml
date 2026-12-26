@@ -6,6 +6,9 @@ version = "1.2.0"
 edition = "2024"
 description = "Vendo CLI — manage your data pipeline from the terminal"
 license = "MIT"
+homepage = "https://vendodata.com/open-source#vendo-cli"
+repository = "https://github.com/vendo-analytics/vendo-cli"
+documentation = "https://docs.vendodata.com/cli"
 publish = false
 
 [[bin]]
