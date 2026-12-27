@@ -1,0 +1,24 @@
+---
+source: tests/cli/snapshots.rs
+---
+Discover operations or read live data through a named agent
+
+Usage: vendo apps read [OPTIONS] <appId> <operationId>
+
+Arguments:
+  <appId>        Connected app UUID or the short ID from apps list
+  <operationId>  Operation ID from the connected app's discovery response
+
+Options:
+      --input <json>       Operation input as a JSON object (defaults to {})
+      --input-file <path>  Read the JSON object from a file or use - for stdin
+      --json               Output raw JSON
+  -h, --help               Print help
+
+Global options:
+      --profile <name>  Use a specific account profile (or set VENDO_PROFILE)
+      --debug           Enable verbose request diagnostics
+
+Examples:
+  $ vendo apps read <appId> google_ads.api.discover
+  $ vendo apps read <appId> google_ads.campaigns.list --json

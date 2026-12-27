@@ -205,8 +205,13 @@ const DATA_TYPES: [&str; 13] = [
 
 /// Every required value a command asks for: the command as the tree names it, the value's clap ID,
 /// and how it is asked for. A value not here keeps the usage error.
-const VALUES: [(&str, &str, Ask); 41] = [
+const VALUES: &[(&str, &str, Ask)] = &[
     ("apps get", "id", Ask::Listed(Listed::Apps)),
+    ("apps read", "id", Ask::Listed(Listed::Apps)),
+    ("apps read", "operation_id", Ask::Text),
+    ("apps execute", "id", Ask::Listed(Listed::Apps)),
+    ("apps execute", "operation_id", Ask::Text),
+    ("apps execute", "request_id", Ask::Text),
     ("apps pause", "id", Ask::Listed(Listed::Apps)),
     ("apps resume", "id", Ask::Listed(Listed::Apps)),
     ("apps delete", "id", Ask::Listed(Listed::Apps)),
@@ -280,6 +285,12 @@ pub async fn missing_values(
         .collect::<Option<_>>()?;
     let ctx = Ctx::new(profile, debug);
     let client = ready(&ctx, &command).unwrap_or_else(|err| fail(&err, json));
+    // Check the profile before even listing apps for these commands.
+    let client = if matches!(command.as_str(), "apps read" | "apps execute") {
+        client.for_app_operations().await.unwrap_or_else(|err| fail(&err, json))
+    } else {
+        client
+    };
     let mut answers = Vec::new();
     // The rows chosen from a list so far, by the value's clap ID: the app whose type goes with it.
     let mut chosen: Vec<(&str, Value)> = Vec::new();
@@ -632,7 +643,7 @@ mod tests {
         let requiring: Vec<&(String, Vec<String>)> =
             found.iter().filter(|(_, required)| !required.is_empty()).collect();
         let values: usize = requiring.iter().map(|(_, required)| required.len()).sum();
-        assert_eq!((requiring.len(), values, VALUES.len()), (35, 41, 41), "{requiring:?}");
+        assert_eq!((requiring.len(), values, VALUES.len()), (37, 46, 46), "{requiring:?}");
         for (command, required) in &requiring {
             for id in required {
                 assert!(asked_by(command, id).is_some(), "{command}: the required {id} has no row in VALUES");
@@ -645,7 +656,7 @@ mod tests {
         }
         // The type of an app goes with an app of the same command's, asked for before it (clap's
         // order) from the account's apps when it is not typed.
-        for (command, value, ask) in VALUES {
+        for &(command, value, ask) in VALUES {
             let Ask::TypeOfApp(app) = ask else { continue };
             let required = &found.iter().find(|(c, _)| c == command).unwrap().1;
             let at = |id: &str| required.iter().position(|r| r == id);

@@ -121,6 +121,11 @@ async fn run(ctx: &Ctx, command: Command) -> anyhow::Result<ExitCode> {
             }
             AppsCommand::Diagnose { json } => apps::diagnose(ctx, json).await.map(|_| ok),
             AppsCommand::Get { id, json } => apps::get(ctx, &id, json).await.map(|_| ok),
+            AppsCommand::Read(operation) => apps::operate(ctx, operation, None).await.map(|_| ok),
+            AppsCommand::Execute { operation, request_id, decision_id, reason } => {
+                let change = apps::Change { request_id, decision_id, reason };
+                apps::operate(ctx, operation, Some(change)).await.map(|_| ok)
+            }
             AppsCommand::Pause { id, json, dry_run, output } => {
                 resource::state_action(ctx, resource::APP, &id, "pause", ActionOpts { json, dry_run, output })
                     .await

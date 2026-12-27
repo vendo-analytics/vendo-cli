@@ -100,17 +100,19 @@ complete -c vendo -n "__fish_vendo_using_subcommand workspace" -l profile -d 'Us
 complete -c vendo -n "__fish_vendo_using_subcommand workspace" -l json -d 'Output raw JSON'
 complete -c vendo -n "__fish_vendo_using_subcommand workspace" -s h -l help -d 'Print help'
 complete -c vendo -n "__fish_vendo_using_subcommand workspace" -l debug -d 'Enable verbose request diagnostics'
-complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update" -l profile -d 'Use a specific account profile (or set VENDO_PROFILE)' -r
-complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update" -s h -l help -d 'Print help'
-complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update" -l debug -d 'Enable verbose request diagnostics'
-complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update" -f -a "list" -d 'List all apps'
-complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update" -f -a "diagnose" -d 'Show apps that need attention'
-complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update" -f -a "get" -d 'Get app details'
-complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update" -f -a "pause" -d 'Pause an app'
-complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update" -f -a "resume" -d 'Resume a paused app'
-complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update" -f -a "delete" -d 'Delete an app (soft delete)'
-complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update" -f -a "create" -d 'Create a new app'
-complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update" -f -a "update" -d 'Update an app'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update read execute" -l profile -d 'Use a specific account profile (or set VENDO_PROFILE)' -r
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update read execute" -s h -l help -d 'Print help'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update read execute" -l debug -d 'Enable verbose request diagnostics'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update read execute" -f -a "list" -d 'List all apps'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update read execute" -f -a "diagnose" -d 'Show apps that need attention'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update read execute" -f -a "get" -d 'Get app details'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update read execute" -f -a "pause" -d 'Pause an app'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update read execute" -f -a "resume" -d 'Resume a paused app'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update read execute" -f -a "delete" -d 'Delete an app (soft delete)'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update read execute" -f -a "create" -d 'Create a new app'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update read execute" -f -a "update" -d 'Update an app'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update read execute" -f -a "read" -d 'Discover operations or read live data through a named agent'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and not __fish_seen_subcommand_from list diagnose get pause resume delete create update read execute" -f -a "execute" -d 'Request an ad account change or apply it after a Vendo Decision'
 complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from list" -l state -d 'Filter by state (active, inactive)' -r -f -a "active\t''
 inactive\t''"
 complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from list" -l type -d 'Filter by app type' -r
@@ -197,6 +199,21 @@ complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcom
 complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from update" -l json -d 'Output raw JSON'
 complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from update" -s h -l help -d 'Print help'
 complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from update" -l debug -d 'Enable verbose request diagnostics'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from read" -l input -d 'Operation input as a JSON object (defaults to {})' -r
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from read" -l input-file -d 'Read the JSON object from a file or use - for stdin' -r
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from read" -l profile -d 'Use a specific account profile (or set VENDO_PROFILE)' -r
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from read" -l json -d 'Output raw JSON'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from read" -s h -l help -d 'Print help'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from read" -l debug -d 'Enable verbose request diagnostics'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from execute" -l input -d 'Operation input as a JSON object (defaults to {})' -r
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from execute" -l input-file -d 'Read the JSON object from a file or use - for stdin' -r
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from execute" -l request-id -d 'Stable request UUID for this change and all retries' -r
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from execute" -l decision-id -d 'Approved Vendo Decision UUID for this exact request' -r
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from execute" -l reason -d 'Review context for operations that support it (up to 600 characters)' -r
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from execute" -l profile -d 'Use a specific account profile (or set VENDO_PROFILE)' -r
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from execute" -l json -d 'Output raw JSON'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from execute" -s h -l help -d 'Print help'
+complete -c vendo -n "__fish_vendo_using_subcommand apps; and __fish_seen_subcommand_from execute" -l debug -d 'Enable verbose request diagnostics'
 complete -c vendo -n "__fish_vendo_using_subcommand sources; and not __fish_seen_subcommand_from list get sync pause resume delete create update" -l profile -d 'Use a specific account profile (or set VENDO_PROFILE)' -r
 complete -c vendo -n "__fish_vendo_using_subcommand sources; and not __fish_seen_subcommand_from list get sync pause resume delete create update" -s h -l help -d 'Print help'
 complete -c vendo -n "__fish_vendo_using_subcommand sources; and not __fish_seen_subcommand_from list get sync pause resume delete create update" -l debug -d 'Enable verbose request diagnostics'
@@ -670,6 +687,8 @@ complete -c vendo -n "__fish_vendo_using_subcommand help; and __fish_seen_subcom
 complete -c vendo -n "__fish_vendo_using_subcommand help; and __fish_seen_subcommand_from apps" -f -a "delete" -d 'Delete an app (soft delete)'
 complete -c vendo -n "__fish_vendo_using_subcommand help; and __fish_seen_subcommand_from apps" -f -a "create" -d 'Create a new app'
 complete -c vendo -n "__fish_vendo_using_subcommand help; and __fish_seen_subcommand_from apps" -f -a "update" -d 'Update an app'
+complete -c vendo -n "__fish_vendo_using_subcommand help; and __fish_seen_subcommand_from apps" -f -a "read" -d 'Discover operations or read live data through a named agent'
+complete -c vendo -n "__fish_vendo_using_subcommand help; and __fish_seen_subcommand_from apps" -f -a "execute" -d 'Request an ad account change or apply it after a Vendo Decision'
 complete -c vendo -n "__fish_vendo_using_subcommand help; and __fish_seen_subcommand_from sources" -f -a "list" -d 'List all data sources'
 complete -c vendo -n "__fish_vendo_using_subcommand help; and __fish_seen_subcommand_from sources" -f -a "get" -d 'Get source details'
 complete -c vendo -n "__fish_vendo_using_subcommand help; and __fish_seen_subcommand_from sources" -f -a "sync" -d 'Trigger a manual sync'

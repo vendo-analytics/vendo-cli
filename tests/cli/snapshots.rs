@@ -530,11 +530,10 @@ async fn without_a_terminal_a_missing_value_is_the_usage_error() {
     let sandbox = Sandbox::new(&server.uri());
     let mut recorder = Recorder::new("usage", "");
     let commands = commands_requiring_values(&sandbox);
-    // 35 commands, the hidden `catalog credential-schema` among them, requiring 41 values: 11
-    // options in 5 commands, and one argument in each of the other 30.
+    // The two live App commands each require an App and operation. A change also needs a request ID.
     let values: usize = commands.iter().map(|(_, values)| values.len()).sum();
     let options = commands.iter().flat_map(|(_, values)| values).filter(|value| value.starts_with("--")).count();
-    assert_eq!((commands.len(), values, options), (35, 41, 11), "{commands:?}");
+    assert_eq!((commands.len(), values, options), (37, 46, 12), "{commands:?}");
     assert!(commands.iter().any(|(path, _)| path == &["catalog", "credential-schema"]), "{commands:?}");
     for (path, _) in &commands {
         let mut shown = String::new();
@@ -1442,11 +1441,19 @@ async fn account_and_profile_output() {
 
 #[tokio::test]
 async fn apps_output() {
-    let (_server, mut s) = Session::start("apps").await;
+    use super::app_operations::{EDIT, INPUT, LIST, REQUEST, operations};
+    let (server, mut s) = Session::start("apps").await;
+    operations(&server).await;
     s.record("list", &["apps", "list"]);
     s.record("list_json", &["apps", "list", "--json"]);
     s.record("get", &["apps", "get", APP_ADS]);
     s.record("get_json", &["apps", "get", APP_ADS, "--json"]);
+    let read = ["apps", "read", APP_ADS, LIST];
+    s.record("read", &read);
+    s.record("read_json", &[&read[..], &["--json"]].concat());
+    let execute = ["apps", "execute", APP_ADS, EDIT, "--request-id", REQUEST, "--input", INPUT];
+    s.record("execute", &execute);
+    s.record("execute_json", &[&execute[..], &["--json"]].concat());
     s.record("diagnose", &["apps", "diagnose"]);
     s.record("diagnose_json", &["apps", "diagnose", "--json"]);
 

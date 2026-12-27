@@ -1,0 +1,11 @@
+---
+source: tests/cli/snapshots.rs
+---
+$ vendo apps execute a0000002-0000-4000-8000-000000000002 google_ads.campaigns.disable_search_partners --request-id b1000001-0000-4000-8000-000000000001 --input '{"campaignId":"77","expectedStatus":"PAUSED","expectedChannelType":"SEARCH","expectedNetworkSettings":{"targetGoogleSearch":true,"targetSearchNetwork":true}}'
+exit: 0
+--- stdout ---
+  Status: approval_required
+  Request: b1000001-0000-4000-8000-000000000001
+  Decision: c1000001-0000-4000-8000-000000000001
+  Review: https://example.test/demo-account/approvals/c1000001-0000-4000-8000-000000000001
+  Waiting for approval in Vendo. Once approved, repeat this request with --decision-id and the Decision ID above.

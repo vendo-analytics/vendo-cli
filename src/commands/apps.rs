@@ -1,5 +1,8 @@
 //! `vendo apps …` (port of `src/commands/apps.ts`).
 
+mod operations;
+pub use operations::{Change, operate};
+
 use std::{collections::HashMap, time::Duration};
 
 use anyhow::{Result, anyhow, bail};
