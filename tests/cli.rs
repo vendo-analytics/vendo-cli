@@ -4131,7 +4131,7 @@ async fn a_bare_group_on_a_terminal_opens_a_menu_and_runs_the_chosen_command() {
     let mut terminal = OnTerminal::start(&sandbox, &["--profile", "beta", "apps"]);
     // Every apps command, with its description, as the group's help lists them.
     let rows = command_rows(&sandbox, &["apps"]);
-    assert_eq!(rows.len(), 8, "{rows:?}");
+    assert_eq!(rows.len(), 10, "{rows:?}");
     let menu = plain(&terminal.wait_for(rows.last().unwrap()));
     for row in &rows {
         assert!(menu.contains(row.as_str()), "{row:?} is not in the menu:\n{menu}");

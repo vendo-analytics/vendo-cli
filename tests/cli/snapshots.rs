@@ -373,7 +373,7 @@ fn a_bare_group_without_a_terminal_prints_its_help_and_exits_2() {
     assert_eq!((bare.status.code(), text(&bare.stdout)), (Some(2), String::new()));
     assert_eq!(
         text(&bare.stderr),
-        "error: 'vendo apps' requires a subcommand but one was not provided\n  [subcommands: list, diagnose, get, pause, resume, delete, create, update]\n\nUsage: vendo apps [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+        "error: 'vendo apps' requires a subcommand but one was not provided\n  [subcommands: list, diagnose, get, pause, resume, delete, create, update, read, execute]\n\nUsage: vendo apps [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
     );
 }
 
@@ -466,7 +466,10 @@ fn completions_offer_no_moved_command_and_no_group_help() {
     // Each command's `-h, --help` comes before the global options since VE-4109 put it on each command.
     assert!(offered("-h --help --profile --debug list switch set"), "vendo profile");
     assert!(offered("-h --help --profile --debug list get credential-schema"), "vendo catalog");
-    assert!(offered("-h --help --profile --debug list diagnose get pause resume delete create update"), "vendo apps");
+    assert!(
+        offered("-h --help --profile --debug list diagnose get pause resume delete create update read execute"),
+        "vendo apps"
+    );
     let root = bash.lines().find(|line| line.trim().starts_with("opts=\"-h -V")).unwrap();
     for word in ["config", "integrations", "int", "init"] {
         assert!(!root.split(['"', ' ']).any(|w| w == word), "vendo {word}: {root}");
