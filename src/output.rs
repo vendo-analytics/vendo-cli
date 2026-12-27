@@ -545,6 +545,8 @@ fn js_key_order_value(value: Value) -> Value {
     match value {
         Value::Object(map) => Value::Object(js_key_order(map)),
         Value::Array(items) => Value::Array(items.into_iter().map(js_key_order_value).collect()),
+        // serde_json 1.0.157 preserves integer -0. Keep the CLI's existing JSON output.
+        Value::Number(n) if n.as_str() == "-0" => Value::Number(0.into()),
         other => other,
     }
 }
@@ -2193,16 +2195,22 @@ mod tests {
 
     #[test]
     fn json_output_keeps_numbers_as_the_api_sent_them() {
-        let body: Value = serde_json::from_str(NODE_BODY).unwrap();
+        let body = parse_json(NODE_BODY).unwrap();
         assert_eq!(json_pretty(&body), TS_JSON_OUTPUT);
-        // Forms a Node server never writes print as sent too (decided 2026-10-05), except that
-        // serde_json writes integers and exponents canonically: -0 is 0 and 1E21 is 1e+21, as
-        // JSON.stringify writes them. TS printed 1, 9007199254740992 and 1e+21 for the others.
-        let raw: Value = serde_json::from_str(r#"{"a":1.0,"b":-0,"c":9007199254740993,"d":1E21}"#).unwrap();
+        // The CLI prints integer -0 as 0 and serde_json writes 1E21 as 1e+21.
+        // Preserve the other representations, including integers beyond double precision.
+        let raw = parse_json(r#"{"a":1.0,"b":-0,"c":9007199254740993,"d":1E21}"#).unwrap();
         assert_eq!(json_pretty(&raw), "{\n  \"a\": 1.0,\n  \"b\": 0,\n  \"c\": 9007199254740993,\n  \"d\": 1e+21\n}");
         // Key order and number reads still work.
         assert_eq!(body["data"].as_object().unwrap().keys().next().unwrap(), "accountId");
         assert_eq!((body["data"]["k"].as_u64(), body["data"]["c"].as_f64()), (Some(100), Some(1.5)));
+    }
+
+    #[test]
+    fn json_output_normalizes_only_integer_negative_zero() {
+        assert_eq!(json_pretty(&parse_json("-0").unwrap()), "0");
+        let values = parse_json(r#"[-0,-0.0,"-0",{"x":-0}]"#).unwrap();
+        assert_eq!(values.to_string(), r#"[0,-0.0,"-0",{"x":0}]"#);
     }
 
     #[test]

@@ -28,7 +28,7 @@ allow = [
     "MIT",
     "Unicode-3.0",  # unicode-ident; icu_* (via url → idna)
 ]
-# No per-crate exceptions are needed today. Checked on 2026-10-05:
+# Checked on 2026-10-05:
 # - aws-lc-sys 0.45 needs ISC AND Apache-2.0 AND MIT AND BSD-3-Clause (no
 #   OpenSSL licence any more); aws-lc-rs needs ISC.
 # - ring is listed in Cargo.lock but no target builds it (`cargo tree -i ring
@@ -36,7 +36,11 @@ allow = [
 # - webpki-root-certs (CDLA-Permissive-2.0) is only used on targets we don't
 #   ship. If it ever appears, add a crate-only exception for it, not a global
 #   allow.
-exceptions = []
+exceptions = [
+    # The patched serde_json parser uses foldhash for the CLI's preserve_order
+    # feature (VE-7809). Only this locked release needs the Zlib licence.
+    { name = "foldhash", version = "=0.2.0", allow = ["Zlib"] },
+]
 
 [bans]
 # Duplicate versions (today: supports-color 2 and 3 via owo-colors; syn 2 and
