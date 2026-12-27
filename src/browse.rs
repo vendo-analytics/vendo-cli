@@ -384,7 +384,7 @@ mod menu {
         let items: Vec<ValueRow> = padded(plain)
             .into_iter()
             .zip(rows)
-            .map(|(shown, row)| ValueRow { shown, answer: group.answer(row) })
+            .map(|(shown, row)| ValueRow { shown, answer: group.answer(row), search: None })
             .collect();
         let title = format!("vendo {} list", group.path());
         let Some(mut at) = output::choose_value(&title, &items, note, 0) else {
@@ -426,8 +426,11 @@ mod menu {
         let mut cells: Vec<Vec<String>> = actions.iter().map(|name| vec![name.to_string(), about(name)]).collect();
         cells.push(vec![BACK.0.into(), BACK.1.into()]);
         let answers = actions.iter().map(|name| group.answered(name, row, answer)).chain([BACK.0.to_string()]);
-        let rows: Vec<ValueRow> =
-            padded(cells).into_iter().zip(answers).map(|(shown, answer)| ValueRow { shown, answer }).collect();
+        let rows: Vec<ValueRow> = padded(cells)
+            .into_iter()
+            .zip(answers)
+            .map(|(shown, answer)| ValueRow { shown, answer, search: None })
+            .collect();
         let at = output::choose_value(&format!("vendo {}", group.path()), &rows, None, 0)?;
         Some(actions.get(at).copied())
     }

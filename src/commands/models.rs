@@ -21,7 +21,7 @@ use crate::{
 };
 
 pub struct ListArgs {
-    pub data_type: Option<String>,
+    pub model_type: Option<String>,
     pub valid: bool,
     pub invalid: bool,
     pub limit: String,
@@ -42,7 +42,9 @@ pub async fn list(ctx: &Ctx, args: ListArgs) -> Result<()> {
         None
     };
     let query = [
-        ("data_type", args.data_type),
+        // The models API filters by `model_type` (decision sheet #43, VE-4126); the TS CLI sent a
+        // `data_type` it ignored, so `--type` returned every model.
+        ("model_type", args.model_type),
         ("limit", Some(args.limit)),
         ("offset", Some(args.offset)),
         ("is_valid", is_valid.map(str::to_string)),

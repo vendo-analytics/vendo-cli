@@ -315,7 +315,7 @@ pub fn local_checks(env: &DoctorEnv, config: &EffectiveConfig) -> Vec<DoctorChec
                 "PATH",
                 Fail,
                 format!("{} is not available in PATH", binary_dir.display()),
-                Some(&path_remediation(env.shell.as_deref())),
+                Some(&path_remediation(env.shell.as_deref(), &env.home, env.os)),
             )
             .listed_as("not on PATH".into())
         }
@@ -452,9 +452,15 @@ fn completion_check(shell: Option<&str>, home: &Path, os: Os) -> DoctorCheck {
     check("Shell completions", status, setup.detail(), fix.as_deref()).listed_as(setup.listed())
 }
 
-fn path_remediation(shell: Option<&str>) -> String {
+/// The fix for a binary not on PATH. On macOS, Terminal opens bash as a login shell, which reads its
+/// login file ([`completions::bash_login_file`]) and not `~/.bashrc` (decision sheet #47, VE-4126).
+fn path_remediation(shell: Option<&str>, home: &Path, os: Os) -> String {
     let export_line = "export PATH=\"$HOME/.local/bin:$PATH\"";
     match shell {
+        Some("bash") if os == Os::MacOs => {
+            let file = completions::bash_login_file(home);
+            format!("Add `{export_line}` to `~/{file}`, then restart your shell.")
+        }
         Some("bash") => format!("Add `{export_line}` to `~/.bashrc`, then restart your shell."),
         Some("zsh") => format!("Add `{export_line}` to `~/.zshrc`, then restart your shell."),
         Some("fish") => format!("Add `{export_line}` to `~/.config/fish/config.fish`, then restart your shell."),
@@ -628,6 +634,24 @@ mod tests {
         // A HOME of `/` or none would make every path `~`.
         assert_eq!(home_path(Path::new("/opt/vendo"), Path::new("/")), "/opt/vendo");
         assert_eq!(home_path(Path::new("/opt/vendo"), Path::new("")), "/opt/vendo");
+    }
+
+    #[test]
+    fn on_macos_the_path_fix_names_the_bash_login_file() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let fix = |os: Os| path_remediation(Some("bash"), h, os);
+        let line = |file: &str| {
+            format!("Add `export PATH=\"$HOME/.local/bin:$PATH\"` to `~/{file}`, then restart your shell.")
+        };
+        // No login file yet: ~/.bash_profile, which the installer creates.
+        assert_eq!(fix(Os::MacOs), line(".bash_profile"));
+        // The one bash reads when it exists.
+        std::fs::write(h.join(".profile"), "").unwrap();
+        assert_eq!(fix(Os::MacOs), line(".profile"));
+        // Elsewhere bash reads ~/.bashrc; zsh is the same everywhere.
+        assert_eq!(fix(Os::Other), line(".bashrc"));
+        assert_eq!(path_remediation(Some("zsh"), h, Os::MacOs), line(".zshrc"));
     }
 
     #[test]

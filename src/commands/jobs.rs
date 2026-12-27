@@ -219,8 +219,26 @@ pub fn tail_target(job_id: Option<String>, source: Option<String>, integration: 
     }
 }
 
+/// A job to tail chosen from the running ones at a terminal (decision sheet #70, VE-4126), else `None`.
+#[cfg(feature = "menu")]
+async fn running_job(ctx: &Ctx) -> Result<Option<String>> {
+    if !crate::output::can_show_menu() {
+        return Ok(None);
+    }
+    Ok(crate::ask::choose_running_job(&ctx.client()?).await)
+}
+
+#[cfg(not(feature = "menu"))]
+async fn running_job(_ctx: &Ctx) -> Result<Option<String>> {
+    Ok(None)
+}
+
 pub async fn tail(ctx: &Ctx, args: TailArgs) -> Result<ExitCode> {
-    let Some(target) = tail_target(args.job_id, args.source, args.integration) else {
+    let mut job_id = args.job_id;
+    if job_id.is_none() && args.source.is_none() && args.integration.is_none() && !args.json {
+        job_id = running_job(ctx).await?;
+    }
+    let Some(target) = tail_target(job_id, args.source, args.integration) else {
         arg_error(
             "Specify exactly one target: <jobId>, --source <sourceId>, or --integration <integrationId>.",
             &[

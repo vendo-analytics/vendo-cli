@@ -556,7 +556,7 @@ complete -c vendo -n "__fish_vendo_using_subcommand models; and not __fish_seen_
 complete -c vendo -n "__fish_vendo_using_subcommand models; and not __fish_seen_subcommand_from list get" -l debug -d 'Enable verbose request diagnostics'
 complete -c vendo -n "__fish_vendo_using_subcommand models; and not __fish_seen_subcommand_from list get" -f -a "list" -d 'List all data models'
 complete -c vendo -n "__fish_vendo_using_subcommand models; and not __fish_seen_subcommand_from list get" -f -a "get" -d 'Get model details'
-complete -c vendo -n "__fish_vendo_using_subcommand models; and __fish_seen_subcommand_from list" -l type -d 'Filter by data type' -r
+complete -c vendo -n "__fish_vendo_using_subcommand models; and __fish_seen_subcommand_from list" -l type -d 'Filter by model type (sql, bqml, grouping, …)' -r
 complete -c vendo -n "__fish_vendo_using_subcommand models; and __fish_seen_subcommand_from list" -l limit -d 'Number of results' -r
 complete -c vendo -n "__fish_vendo_using_subcommand models; and __fish_seen_subcommand_from list" -l offset -d 'Pagination offset' -r
 complete -c vendo -n "__fish_vendo_using_subcommand models; and __fish_seen_subcommand_from list" -l output -d 'Print a single field per row (e.g. id, name)' -r

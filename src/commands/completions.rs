@@ -78,7 +78,7 @@ pub enum Os {
 impl Os {
     /// The system this binary runs on: a macOS build runs only there, as install.sh's `uname -s` reads it.
     pub fn current() -> Os {
-        if cfg!(target_os = "macos") { Os::MacOs } else { Os::Other }
+        if cfg!(all(target_os = "macos", not(feature = "linux-rules"))) { Os::MacOs } else { Os::Other }
     }
 }
 
