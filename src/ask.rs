@@ -687,6 +687,8 @@ mod tests {
                 "apps resume",
                 "apps delete",
                 "apps update",
+                "apps read",
+                "apps execute",
                 "sources get",
                 "sources sync",
                 "sources pause",
