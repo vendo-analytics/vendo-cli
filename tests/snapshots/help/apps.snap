@@ -14,6 +14,8 @@ Commands:
   delete    Delete an app (soft delete)
   create    Create a new app
   update    Update an app
+  read      Discover operations or read live data through a named agent
+  execute   Request an ad account change or apply it after a Vendo Decision
 
 Options:
   -h, --help  Print help

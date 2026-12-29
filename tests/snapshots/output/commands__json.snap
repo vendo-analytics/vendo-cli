@@ -956,6 +956,159 @@ exit: 0
             }
           ],
           "commands": []
+        },
+        {
+          "name": "read",
+          "path": "apps read",
+          "description": "Discover operations or read live data through a named agent",
+          "aliases": [],
+          "arguments": [
+            {
+              "name": "appId",
+              "description": "Connected app UUID or the short ID from apps list",
+              "required": true,
+              "default": null,
+              "possibleValues": [],
+              "suggestedValues": []
+            },
+            {
+              "name": "operationId",
+              "description": "Operation ID from the connected app's discovery response",
+              "required": true,
+              "default": null,
+              "possibleValues": [],
+              "suggestedValues": []
+            }
+          ],
+          "options": [
+            {
+              "name": "--input",
+              "short": null,
+              "valueName": "json",
+              "description": "Operation input as a JSON object (defaults to {})",
+              "required": false,
+              "default": null,
+              "possibleValues": [],
+              "suggestedValues": [],
+              "global": false
+            },
+            {
+              "name": "--input-file",
+              "short": null,
+              "valueName": "path",
+              "description": "Read the JSON object from a file or use - for stdin",
+              "required": false,
+              "default": null,
+              "possibleValues": [],
+              "suggestedValues": [],
+              "global": false
+            },
+            {
+              "name": "--json",
+              "short": null,
+              "valueName": null,
+              "description": "Output raw JSON",
+              "required": false,
+              "default": null,
+              "possibleValues": [],
+              "suggestedValues": [],
+              "global": false
+            }
+          ],
+          "commands": []
+        },
+        {
+          "name": "execute",
+          "path": "apps execute",
+          "description": "Request an ad account change or apply it after a Vendo Decision",
+          "aliases": [],
+          "arguments": [
+            {
+              "name": "appId",
+              "description": "Connected app UUID or the short ID from apps list",
+              "required": true,
+              "default": null,
+              "possibleValues": [],
+              "suggestedValues": []
+            },
+            {
+              "name": "operationId",
+              "description": "Operation ID from the connected app's discovery response",
+              "required": true,
+              "default": null,
+              "possibleValues": [],
+              "suggestedValues": []
+            }
+          ],
+          "options": [
+            {
+              "name": "--input",
+              "short": null,
+              "valueName": "json",
+              "description": "Operation input as a JSON object (defaults to {})",
+              "required": false,
+              "default": null,
+              "possibleValues": [],
+              "suggestedValues": [],
+              "global": false
+            },
+            {
+              "name": "--input-file",
+              "short": null,
+              "valueName": "path",
+              "description": "Read the JSON object from a file or use - for stdin",
+              "required": false,
+              "default": null,
+              "possibleValues": [],
+              "suggestedValues": [],
+              "global": false
+            },
+            {
+              "name": "--json",
+              "short": null,
+              "valueName": null,
+              "description": "Output raw JSON",
+              "required": false,
+              "default": null,
+              "possibleValues": [],
+              "suggestedValues": [],
+              "global": false
+            },
+            {
+              "name": "--request-id",
+              "short": null,
+              "valueName": "uuid",
+              "description": "Stable request UUID for this change and all retries",
+              "required": true,
+              "default": null,
+              "possibleValues": [],
+              "suggestedValues": [],
+              "global": false
+            },
+            {
+              "name": "--decision-id",
+              "short": null,
+              "valueName": "decisionId",
+              "description": "Approved Vendo Decision UUID for this exact request",
+              "required": false,
+              "default": null,
+              "possibleValues": [],
+              "suggestedValues": [],
+              "global": false
+            },
+            {
+              "name": "--reason",
+              "short": null,
+              "valueName": "text",
+              "description": "Review context for operations that support it (up to 600 characters)",
+              "required": false,
+              "default": null,
+              "possibleValues": [],
+              "suggestedValues": [],
+              "global": false
+            }
+          ],
+          "commands": []
         }
       ]
     },

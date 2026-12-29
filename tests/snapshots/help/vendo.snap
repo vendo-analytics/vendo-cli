@@ -18,7 +18,8 @@ Account:
 
 Data pipeline:
   apps          Manage apps
-                list, diagnose, get, pause, resume, delete, create, update
+                list, diagnose, get, pause, resume, delete, create, update,
+                read, execute
   sources       Manage data sources
                 list, get, sync, pause, resume, delete, create, update
   destinations  Manage data export destinations

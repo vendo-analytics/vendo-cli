@@ -1,0 +1,19 @@
+---
+source: tests/cli/snapshots.rs
+---
+$ vendo apps execute
+exit: 2
+--- stderr ---
+error: the following required arguments were not provided:
+  --request-id <uuid>
+  <appId>
+  <operationId>
+
+Usage: vendo apps execute --request-id <uuid> <appId> <operationId>
+
+For more information, try '--help'.
+
+$ vendo apps execute --json
+exit: 2
+--- stderr ---
+{"error":{"message":"the following required arguments were not provided:\n  --request-id <uuid>\n  <appId>\n  <operationId>","code":null,"status":null,"requestId":null}}

@@ -829,6 +829,25 @@ pub enum ProfileCommand {
     },
 }
 
+#[derive(clap::Args)]
+pub struct AppOperationArgs {
+    /// Connected app UUID or the short ID from apps list
+    #[arg(value_name = "appId")]
+    pub id: String,
+    /// Operation ID from the connected app's discovery response
+    #[arg(value_name = "operationId")]
+    pub operation_id: String,
+    /// Operation input as a JSON object (defaults to {})
+    #[arg(long, value_name = "json", conflicts_with = "input_file")]
+    pub input: Option<String>,
+    /// Read the JSON object from a file or use - for stdin
+    #[arg(long, value_name = "path")]
+    pub input_file: Option<String>,
+    /// Output raw JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
 #[derive(Subcommand)]
 pub enum AppsCommand {
     /// List all apps
@@ -991,6 +1010,28 @@ pub enum AppsCommand {
         /// Print a single field (e.g. id)
         #[arg(long, value_name = "field")]
         output: Option<String>,
+    },
+    /// Discover operations or read live data through a named agent
+    #[command(
+        after_help = "Examples:\n  $ vendo apps read <appId> google_ads.api.discover\n  $ vendo apps read <appId> google_ads.campaigns.list --json"
+    )]
+    Read(AppOperationArgs),
+    /// Request an ad account change or apply it after a Vendo Decision
+    #[command(
+        after_help = "Use a new request UUID for each change. After approval, repeat the same command with --decision-id and the original input and request ID.\n\nExamples:\n  $ vendo apps execute <appId> <operationId> --request-id <uuid> --input-file change.json\n  $ vendo apps execute <appId> <operationId> --request-id <uuid> --input-file change.json --decision-id <decisionId>"
+    )]
+    Execute {
+        #[command(flatten)]
+        operation: AppOperationArgs,
+        /// Stable request UUID for this change and all retries
+        #[arg(long, value_name = "uuid")]
+        request_id: String,
+        /// Approved Vendo Decision UUID for this exact request
+        #[arg(long, value_name = "decisionId")]
+        decision_id: Option<String>,
+        /// Review context for operations that support it (up to 600 characters)
+        #[arg(long, value_name = "text")]
+        reason: Option<String>,
     },
 }
 

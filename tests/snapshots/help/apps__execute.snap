@@ -1,0 +1,29 @@
+---
+source: tests/cli/snapshots.rs
+---
+Request an ad account change or apply it after a Vendo Decision
+
+Usage: vendo apps execute [OPTIONS] --request-id <uuid> <appId> <operationId>
+
+Arguments:
+  <appId>        Connected app UUID or the short ID from apps list
+  <operationId>  Operation ID from the connected app's discovery response
+
+Options:
+      --input <json>              Operation input as a JSON object (defaults to {})
+      --input-file <path>         Read the JSON object from a file or use - for stdin
+      --json                      Output raw JSON
+      --request-id <uuid>         Stable request UUID for this change and all retries
+      --decision-id <decisionId>  Approved Vendo Decision UUID for this exact request
+      --reason <text>             Review context for operations that support it (up to 600 characters)
+  -h, --help                      Print help
+
+Global options:
+      --profile <name>  Use a specific account profile (or set VENDO_PROFILE)
+      --debug           Enable verbose request diagnostics
+
+Use a new request UUID for each change. After approval, repeat the same command with --decision-id and the original input and request ID.
+
+Examples:
+  $ vendo apps execute <appId> <operationId> --request-id <uuid> --input-file change.json
+  $ vendo apps execute <appId> <operationId> --request-id <uuid> --input-file change.json --decision-id <decisionId>

@@ -13,6 +13,9 @@ use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
 #[path = "cli/snapshots.rs"]
 mod snapshots;
 
+#[path = "cli/app_operations.rs"]
+mod app_operations;
+
 /// Nothing listens here: a test that forgets its stub fails locally.
 const CLOSED: &str = "http://127.0.0.1:9";
 
@@ -4128,7 +4131,7 @@ async fn a_bare_group_on_a_terminal_opens_a_menu_and_runs_the_chosen_command() {
     let mut terminal = OnTerminal::start(&sandbox, &["--profile", "beta", "apps"]);
     // Every apps command, with its description, as the group's help lists them.
     let rows = command_rows(&sandbox, &["apps"]);
-    assert_eq!(rows.len(), 8, "{rows:?}");
+    assert_eq!(rows.len(), 10, "{rows:?}");
     let menu = plain(&terminal.wait_for(rows.last().unwrap()));
     for row in &rows {
         assert!(menu.contains(row.as_str()), "{row:?} is not in the menu:\n{menu}");
@@ -7338,7 +7341,7 @@ async fn with_prompts_off_or_no_screen_to_ask_on_a_missing_value_is_the_usage_er
     let server = MockServer::start().await;
     let sandbox = Sandbox::new(&server.uri());
     let commands = snapshots::commands_requiring_values(&sandbox);
-    assert_eq!(commands.len(), 35);
+    assert_eq!(commands.len(), 37);
     for (path, _) in &commands {
         let args: Vec<&str> = path.iter().map(String::as_str).collect();
         let piped = sandbox.run(&args);

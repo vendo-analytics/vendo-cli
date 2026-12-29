@@ -252,6 +252,35 @@ _arguments "${_arguments_options[@]}" : \
 ':id:_default' \
 && ret=0
 ;;
+(read)
+_arguments "${_arguments_options[@]}" : \
+'(--input-file)--input=[Operation input as a JSON object (defaults to {})]:json:_default' \
+'--input-file=[Read the JSON object from a file or use - for stdin]:path:_default' \
+'--profile=[Use a specific account profile (or set VENDO_PROFILE)]:name:_default' \
+'--json[Output raw JSON]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'--debug[Enable verbose request diagnostics]' \
+':id -- Connected app UUID or the short ID from apps list:_default' \
+':operation_id -- Operation ID from the connected app'\''s discovery response:_default' \
+&& ret=0
+;;
+(execute)
+_arguments "${_arguments_options[@]}" : \
+'(--input-file)--input=[Operation input as a JSON object (defaults to {})]:json:_default' \
+'--input-file=[Read the JSON object from a file or use - for stdin]:path:_default' \
+'--request-id=[Stable request UUID for this change and all retries]:uuid:_default' \
+'--decision-id=[Approved Vendo Decision UUID for this exact request]:decisionId:_default' \
+'--reason=[Review context for operations that support it (up to 600 characters)]:text:_default' \
+'--profile=[Use a specific account profile (or set VENDO_PROFILE)]:name:_default' \
+'--json[Output raw JSON]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'--debug[Enable verbose request diagnostics]' \
+':id -- Connected app UUID or the short ID from apps list:_default' \
+':operation_id -- Operation ID from the connected app'\''s discovery response:_default' \
+&& ret=0
+;;
         esac
     ;;
 esac
@@ -1157,6 +1186,14 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(read)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(execute)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
         esac
     ;;
 esac
@@ -1571,6 +1608,8 @@ _vendo__subcmd__apps_commands() {
 'delete:Delete an app (soft delete)' \
 'create:Create a new app' \
 'update:Update an app' \
+'read:Discover operations or read live data through a named agent' \
+'execute:Request an ad account change or apply it after a Vendo Decision' \
     )
     _describe -t commands 'vendo apps commands' commands "$@"
 }
@@ -1589,6 +1628,11 @@ _vendo__subcmd__apps__subcmd__diagnose_commands() {
     local commands; commands=()
     _describe -t commands 'vendo apps diagnose commands' commands "$@"
 }
+(( $+functions[_vendo__subcmd__apps__subcmd__execute_commands] )) ||
+_vendo__subcmd__apps__subcmd__execute_commands() {
+    local commands; commands=()
+    _describe -t commands 'vendo apps execute commands' commands "$@"
+}
 (( $+functions[_vendo__subcmd__apps__subcmd__get_commands] )) ||
 _vendo__subcmd__apps__subcmd__get_commands() {
     local commands; commands=()
@@ -1603,6 +1647,11 @@ _vendo__subcmd__apps__subcmd__list_commands() {
 _vendo__subcmd__apps__subcmd__pause_commands() {
     local commands; commands=()
     _describe -t commands 'vendo apps pause commands' commands "$@"
+}
+(( $+functions[_vendo__subcmd__apps__subcmd__read_commands] )) ||
+_vendo__subcmd__apps__subcmd__read_commands() {
+    local commands; commands=()
+    _describe -t commands 'vendo apps read commands' commands "$@"
 }
 (( $+functions[_vendo__subcmd__apps__subcmd__resume_commands] )) ||
 _vendo__subcmd__apps__subcmd__resume_commands() {
@@ -1769,6 +1818,8 @@ _vendo__subcmd__help__subcmd__apps_commands() {
 'delete:Delete an app (soft delete)' \
 'create:Create a new app' \
 'update:Update an app' \
+'read:Discover operations or read live data through a named agent' \
+'execute:Request an ad account change or apply it after a Vendo Decision' \
     )
     _describe -t commands 'vendo help apps commands' commands "$@"
 }
@@ -1787,6 +1838,11 @@ _vendo__subcmd__help__subcmd__apps__subcmd__diagnose_commands() {
     local commands; commands=()
     _describe -t commands 'vendo help apps diagnose commands' commands "$@"
 }
+(( $+functions[_vendo__subcmd__help__subcmd__apps__subcmd__execute_commands] )) ||
+_vendo__subcmd__help__subcmd__apps__subcmd__execute_commands() {
+    local commands; commands=()
+    _describe -t commands 'vendo help apps execute commands' commands "$@"
+}
 (( $+functions[_vendo__subcmd__help__subcmd__apps__subcmd__get_commands] )) ||
 _vendo__subcmd__help__subcmd__apps__subcmd__get_commands() {
     local commands; commands=()
@@ -1801,6 +1857,11 @@ _vendo__subcmd__help__subcmd__apps__subcmd__list_commands() {
 _vendo__subcmd__help__subcmd__apps__subcmd__pause_commands() {
     local commands; commands=()
     _describe -t commands 'vendo help apps pause commands' commands "$@"
+}
+(( $+functions[_vendo__subcmd__help__subcmd__apps__subcmd__read_commands] )) ||
+_vendo__subcmd__help__subcmd__apps__subcmd__read_commands() {
+    local commands; commands=()
+    _describe -t commands 'vendo help apps read commands' commands "$@"
 }
 (( $+functions[_vendo__subcmd__help__subcmd__apps__subcmd__resume_commands] )) ||
 _vendo__subcmd__help__subcmd__apps__subcmd__resume_commands() {

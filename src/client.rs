@@ -9,6 +9,8 @@
 // command reports; its size doesn't matter on that path.
 #![allow(clippy::result_large_err)]
 
+mod mcp;
+
 use std::time::{Duration, Instant};
 
 use crate::output::{fetch_body_text, js_parse_int, parse_json, to_locale_time_string};
@@ -95,13 +97,13 @@ impl Client {
         debug: bool,
         timeout: Duration,
     ) -> Self {
-        // No proxies: Node's fetch ignores HTTP(S)_PROXY / ALL_PROXY.
-        let http = reqwest::Client::builder()
-            .user_agent(concat!("vendo-cli/", env!("CARGO_PKG_VERSION")))
-            .no_proxy()
-            .build()
-            .expect("reqwest client builds with static config");
+        let http = Self::builder().build().expect("reqwest client builds with static config");
         Client { http, api_key, base_url, account_id, debug, timeout }
+    }
+
+    fn builder() -> reqwest::ClientBuilder {
+        // No proxies: Node's fetch ignores HTTP(S)_PROXY / ALL_PROXY.
+        reqwest::Client::builder().user_agent(concat!("vendo-cli/", env!("CARGO_PKG_VERSION"))).no_proxy()
     }
 
     pub async fn get(&self, path: &str, query: &[(&str, Option<String>)]) -> Result<Value, ApiError> {
@@ -126,6 +128,7 @@ impl Client {
     pub async fn request(&self, method: Method, path: &str, opts: RequestOptions) -> Result<Value, ApiError> {
         let (path, account_id) = if opts.raw_path { (path.to_string(), None) } else { self.route(path)? };
         let api_path = if opts.raw_path { path } else { format!("/api/v1{path}") };
+        let mcp = api_path == mcp::PATH;
         let mut url = reqwest::Url::parse(&self.base_url)
             .and_then(|base| base.join(&api_path))
             .map_err(|err| client_error(format!("Invalid URL {}{api_path}: {err}", self.base_url), 0, None))?;
@@ -164,10 +167,14 @@ impl Client {
             .http
             .request(method.clone(), url.clone())
             .bearer_auth(&self.api_key)
-            .header("X-API-Secret", &self.api_key)
             .header("Content-Type", "application/json")
             .header("X-Request-Id", &request_id)
             .header("X-Actor", "vendo-cli");
+        req = if mcp {
+            req.header("Accept", "application/json, text/event-stream").header("MCP-Protocol-Version", "2025-11-25")
+        } else {
+            req.header("X-API-Secret", &self.api_key)
+        };
         if let Some(account) = &account_id {
             req = req.header("X-Account-Id", account);
         }
@@ -231,6 +238,10 @@ impl Client {
             // The TS client answered `{ data: {} }`; raw-path callers read the body from that `data`.
             return Ok(if opts.raw_path { json!({}) } else { json!({ "data": {} }) });
         }
+        let stream = mcp
+            && res.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|v| {
+                v.split(';').next().is_some_and(|s| s.trim().eq_ignore_ascii_case("text/event-stream"))
+            });
         let body = res.bytes().await.map_err(|err| client_error(error_chain(&err), 0, None))?;
 
         if !status.is_success() {
@@ -290,6 +301,14 @@ impl Client {
                 server_request_id,
                 details,
                 status_text: Some(status_text),
+            });
+        }
+
+        if mcp {
+            return mcp::tool_response(&fetch_body_text(&body), stream).map_err(|message| ApiError {
+                server_request_id,
+                status_text: Some(status_text),
+                ..client_error(message, status.as_u16(), Some(request_id))
             });
         }
 

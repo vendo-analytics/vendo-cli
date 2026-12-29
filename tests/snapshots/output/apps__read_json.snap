@@ -1,0 +1,30 @@
+---
+source: tests/cli/snapshots.rs
+---
+$ vendo apps read a0000002-0000-4000-8000-000000000002 google_ads.campaigns.list --json
+exit: 0
+--- stdout ---
+{
+  "status": "succeeded",
+  "provenance": "live",
+  "result": {
+    "records": [
+      {
+        "customer": {
+          "id": "1234567890"
+        },
+        "campaign": {
+          "id": "77",
+          "status": "PAUSED",
+          "advertisingChannelType": "SEARCH",
+          "networkSettings": {
+            "targetGoogleSearch": true,
+            "targetSearchNetwork": true
+          }
+        }
+      }
+    ],
+    "complete": true,
+    "nextCursor": null
+  }
+}

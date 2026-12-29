@@ -91,6 +91,9 @@ _vendo() {
             vendo__subcmd__apps,diagnose)
                 cmd="vendo__subcmd__apps__subcmd__diagnose"
                 ;;
+            vendo__subcmd__apps,execute)
+                cmd="vendo__subcmd__apps__subcmd__execute"
+                ;;
             vendo__subcmd__apps,get)
                 cmd="vendo__subcmd__apps__subcmd__get"
                 ;;
@@ -99,6 +102,9 @@ _vendo() {
                 ;;
             vendo__subcmd__apps,pause)
                 cmd="vendo__subcmd__apps__subcmd__pause"
+                ;;
+            vendo__subcmd__apps,read)
+                cmd="vendo__subcmd__apps__subcmd__read"
                 ;;
             vendo__subcmd__apps,resume)
                 cmd="vendo__subcmd__apps__subcmd__resume"
@@ -220,6 +226,9 @@ _vendo() {
             vendo__subcmd__help__subcmd__apps,diagnose)
                 cmd="vendo__subcmd__help__subcmd__apps__subcmd__diagnose"
                 ;;
+            vendo__subcmd__help__subcmd__apps,execute)
+                cmd="vendo__subcmd__help__subcmd__apps__subcmd__execute"
+                ;;
             vendo__subcmd__help__subcmd__apps,get)
                 cmd="vendo__subcmd__help__subcmd__apps__subcmd__get"
                 ;;
@@ -228,6 +237,9 @@ _vendo() {
                 ;;
             vendo__subcmd__help__subcmd__apps,pause)
                 cmd="vendo__subcmd__help__subcmd__apps__subcmd__pause"
+                ;;
+            vendo__subcmd__help__subcmd__apps,read)
+                cmd="vendo__subcmd__help__subcmd__apps__subcmd__read"
                 ;;
             vendo__subcmd__help__subcmd__apps,resume)
                 cmd="vendo__subcmd__help__subcmd__apps__subcmd__resume"
@@ -497,7 +509,7 @@ _vendo() {
             return 0
             ;;
         vendo__subcmd__apps)
-            opts="-h --help --profile --debug list diagnose get pause resume delete create update"
+            opts="-h --help --profile --debug list diagnose get pause resume delete create update read execute"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -600,6 +612,44 @@ _vendo() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        vendo__subcmd__apps__subcmd__execute)
+            opts="-h --input --input-file --json --request-id --decision-id --reason --help --profile --debug"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --input)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --input-file)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --request-id)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --decision-id)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --reason)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --profile)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         vendo__subcmd__apps__subcmd__get)
             opts="-h --json --help --profile --debug"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -668,6 +718,32 @@ _vendo() {
             fi
             case "${prev}" in
                 --output)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --profile)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        vendo__subcmd__apps__subcmd__read)
+            opts="-h --input --input-file --json --help --profile --debug"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --input)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --input-file)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -1273,7 +1349,7 @@ _vendo() {
             return 0
             ;;
         vendo__subcmd__help__subcmd__apps)
-            opts="list diagnose get pause resume delete create update"
+            opts="list diagnose get pause resume delete create update read execute"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1328,6 +1404,20 @@ _vendo() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        vendo__subcmd__help__subcmd__apps__subcmd__execute)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         vendo__subcmd__help__subcmd__apps__subcmd__get)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
@@ -1357,6 +1447,20 @@ _vendo() {
             return 0
             ;;
         vendo__subcmd__help__subcmd__apps__subcmd__pause)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        vendo__subcmd__help__subcmd__apps__subcmd__read)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
